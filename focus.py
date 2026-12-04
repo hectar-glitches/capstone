@@ -25,13 +25,26 @@ WAVELENGTH = C / 5.405e9
 
 # ---------------------------------------------------------------- processing
 
-def range_compress(raw: np.ndarray, p: dict) -> np.ndarray:
-    """Matched filter along each line. Output sample m is a target whose echo starts at sample m."""
+def range_compress(raw: np.ndarray, p: dict, pad: bool = True, chunk: int = 512) -> np.ndarray:
+    """Matched filter along each line. Output sample m is a target whose echo starts at sample m.
+
+    The transform is zero-padded to the line length plus the chirp length, so the
+    convolution is linear. Without that padding it is circular: the first len(rep)
+    samples of every line wrap into the last len(rep) output columns, putting
+    near-range clutter and its quantization error at far range. Pass pad=False to
+    reproduce the old circular behaviour.
+    """
     n = raw.shape[1]
     t = np.arange(int(round(p["tp"] * p["fs"]))) / p["fs"]
     rep = np.exp(1j * 2 * np.pi * (p["f0"] * t + 0.5 * p["k"] * t ** 2)) * np.hamming(len(t))
-    h = np.conj(np.fft.fft(rep, n)).astype(np.complex64)
-    return np.fft.ifft(np.fft.fft(raw, axis=1) * h[None, :], axis=1).astype(np.complex64)
+    m = n + len(rep) if pad else n
+    h = np.conj(np.fft.fft(rep, m)).astype(np.complex64)
+    out = np.empty((raw.shape[0], n), dtype=np.complex64)
+    for a in range(0, raw.shape[0], chunk):      # chunked: the padded transform is 2x the tile
+        b = min(a + chunk, raw.shape[0])
+        blk = np.fft.ifft(np.fft.fft(raw[a:b], m, axis=1) * h[None, :], axis=1)
+        out[a:b] = blk[:, :n]
+    return out
 
 
 def estimate_fdc(rc: np.ndarray, prf: float) -> float:

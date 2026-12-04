@@ -51,6 +51,8 @@ def main():
     ap.add_argument("--tol", type=float, default=12.0, help="pixels within which a detection counts as the same vessel")
     ap.add_argument("--trials", type=int, default=5, help="noise realizations for the shortcut")
     ap.add_argument("--out", help="per-vessel CSV (default <prefix>_real.csv)")
+    ap.add_argument("--min-vessels", type=int, default=0, help="stop early if the uncompressed image has fewer vessels than this")
+    ap.add_argument("--max-vessels", type=int, default=0, help="stop early if there are more than this (0 = no limit), a sign the tile is land")
     args = ap.parse_args()
 
     raw = np.load(args.prefix + "_raw.npy")
@@ -63,6 +65,12 @@ def main():
     sea_power = float(np.median(np.abs(ref_img) ** 2) / np.log(2))
     print(f"tile {raw.shape}, vessels in the uncompressed image: {len(ref)}, "
           f"median contrast {np.nanmedian(contrast):.1f} dB over sea")
+    if args.max_vessels and len(ref) > args.max_vessels:
+        print(f"{len(ref)} vessels, more than {args.max_vessels}; this tile is probably land, skipping it")
+        return
+    if len(ref) < args.min_vessels:
+        print(f"only {len(ref)} vessels, fewer than {args.min_vessels}; skipping this tile")
+        return
     print(f"{'setting':10s} {'SQNR':>6s} {'bits':>6s} {'real: lost':>11s} {'false':>6s} {'shortcut: lost':>15s}")
 
     rng = np.random.default_rng(0)
