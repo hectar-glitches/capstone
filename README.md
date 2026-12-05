@@ -12,6 +12,10 @@ longer find.
 
 The paper draft is in `paper/`. The target venue is IGARSS 2027.
 
+`docs/chirp_to_ship.html` is an interactive page for non-specialists. It follows one
+radar pulse from the satellite to the sea and back, through compression and focusing, to
+a detected ship. Open it in any browser.
+
 ## Main results
 
 Results come from 26 tiles in four scenes, with 1,830 reference vessels.

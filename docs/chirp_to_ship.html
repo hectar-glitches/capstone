@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chirp to Ship</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning toy for a technical subject
+   IDEA a radar bench where one pulse is followed from the satellite to a detected ship
+   PICTURE the satellite flying over the sea, its beam lighting ships, pulses going out
+   COLOUR navy ground, teal signal, yellow ships, green found, red lost, violet blocks
+   TYPE Red Hat Display 800 + Red Hat Text
+   LAYOUT title and scene full width; each step text and controls left, live figure right; stacked under 760px */
+:root{color-scheme:dark;--bg:#0b1433;--panel:#111c45;--line:#27346f;--ink:#e9edf9;--mute:#a7b2d4;--sig:#4fc1c6;--ship:#f7e463;--ok:#5fd38d;--bad:#ff5a3c;--blk:#8f9bff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(22px,3.5vw,44px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:800 clamp(34px,5vw,52px)/1.05 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:0 0 10px}
+h2{font:800 clamp(22px,2.4vw,28px)/1.15 "Red Hat Display",sans-serif;letter-spacing:-.01em;margin:0 0 10px}
+p{margin:0 0 12px;max-width:62ch}
+.lede{color:var(--mute);font-size:17px}
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 32px;align-items:end}
+.note{color:var(--mute);font-size:14px;max-width:34ch}
+.scene{margin-top:18px;border-radius:14px;overflow:hidden;background:#0d1a42;border:1px solid var(--line)}
+.scene svg{display:block;width:100%;height:auto}
+.bar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-top:14px}
+.step{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:clamp(20px,3vw,44px);align-items:start;border-top:1px solid var(--line)}
+@media(max-width:760px){.step,.head{grid-template-columns:minmax(0,1fr)}}
+.ctl{display:grid;gap:14px;margin-top:16px}
+.ctl label{display:grid;gap:2px;font-size:15px;color:var(--mute)}
+.ctl label b{color:var(--ink);font-weight:700}
+.ctl>button{justify-self:start}
+input[type=range]{width:100%;height:32px;accent-color:var(--sig);margin:0}
+button{font:600 15px "Red Hat Display",sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:42px;padding:0 16px;cursor:pointer}
+button:hover{border-color:var(--sig)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+button[aria-pressed=true]{background:var(--sig);color:#06132e;border-color:var(--sig)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-width:52px;padding:0 10px}
+.read{display:flex;flex-wrap:wrap;gap:12px 28px;margin-top:16px}
+.read div{display:grid}
+.big{font:800 30px/1.1 "Red Hat Display",sans-serif;white-space:nowrap}
+.lab{color:var(--mute);font-size:14px}
+.fig{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.plot{position:relative;height:220px}
+.plot canvas{position:absolute;inset:0;width:100%;height:100%}
+.img{position:relative;aspect-ratio:2/1;background:#000;border-radius:6px;overflow:hidden}
+.img canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+.img svg{position:absolute;inset:0;width:100%;height:100%}
+.cap{color:var(--mute);font-size:14px;margin:8px 2px 0;max-width:none}
+.pair{display:grid;gap:14px}
+.tag{font:600 14px "Red Hat Display",sans-serif;margin:0 2px 6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.k{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:0}
+.foot{color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
+</style>
+
+<div class="band"><div class="wrap">
+  <div class="head">
+    <div>
+      <h1>Chirp to Ship</h1>
+      <p class="lede">A toy version of the pipeline in the paper. Follow a radar pulse from the satellite to the sea and back, squeeze it through the on-board quantizer, then see which ships survive. Move anything and every picture below updates.</p>
+    </div>
+    <p class="note">Everything here is simulated on a small grid, so the numbers will not match the paper. The steps are the same.</p>
+  </div>
+  <div class="scene"><svg id="scene" viewBox="0 0 1000 320" role="img" aria-label="Satellite flying over the sea with its radar beam lighting ships"></svg></div>
+  <div class="bar">
+    <button id="play" aria-pressed="false">Play</button>
+    <label style="flex:1;min-width:220px;display:grid;gap:2px;color:var(--mute);font-size:15px">Satellite position, <b id="pv" style="color:var(--ink)">pulse 128 of 256</b><input id="pulse" type="range" min="0" max="255" step="1" value="128"></label>
+  </div>
+</div></div>
+
+<section class="band"><div class="wrap step">
+  <div>
+    <h2>The radar sends a chirp</h2>
+    <p>A chirp (a pulse whose pitch rises) is what the radar transmits. A longer chirp puts more energy on the sea. A wider sweep makes ships sharper in distance once the image is focused.</p>
+    <div class="ctl">
+      <label>Chirp length <b id="lcv">48 samples</b><input id="lc" type="range" min="24" max="96" step="8" value="48"></label>
+      <label>Sweep width <b id="bv">80% of the sampling rate</b><input id="bw" type="range" min="30" max="95" step="5" value="80"></label>
+    </div>
+  </div>
+  <div class="fig"><div class="plot"><canvas id="cChirp"></canvas></div>
+    <p class="cap">The transmitted chirp. The wave packs closer together as the pitch rises from start to end. A longer chirp or a wider sweep gives more cycles.</p></div>
+</div></section>
+
+<section class="band"><div class="wrap step">
+  <div>
+    <h2>One pulse comes back as one echo line</h2>
+    <p>The echo line (everything recorded from one pulse) is a row of samples (single readings of the echo), one per distance from the satellite. Every ship the beam lights sends back its own copy of the chirp. The sea sends back noise at every distance.</p>
+    <p>The yellow bands show where each ship's echo sits. Try finding a ship in the trace without them. You can't.</p>
+  </div>
+  <div class="fig"><div class="plot"><canvas id="cLine"></canvas></div>
+    <p class="cap" id="lineCap">In-phase part of the current echo line. Dashed lines mark the quantizer's blocks.</p></div>
+</div></section>
+
+<section class="band"><div class="wrap step">
+  <div>
+    <h2>Echo lines stack into raw data</h2>
+    <p>Sentinel-1 fires about 1,663 pulses a second. Here 256 of them stack into a grid of raw data. The beam is wide, so each ship is lit by dozens of pulses in a row and its echo is spread over dozens of lines as well as dozens of samples.</p>
+    <p>The quantizer works on blocks (runs of 128 readings within one line here, 256 on Sentinel-1). No block contains a ship. Each holds a small slice of several ships' smears mixed into sea.</p>
+    <div class="ctl"><button id="grid" aria-pressed="true">Show block edges</button></div>
+  </div>
+  <div class="fig"><div class="img"><canvas id="cRaw" width="512" height="256"></canvas><svg id="oRaw" viewBox="0 0 512 256" preserveAspectRatio="none"></svg></div>
+    <p class="cap">Raw echo strength. Distance runs left to right, pulses top to bottom. The teal line is the current pulse.</p></div>
+</div></section>
+
+<section class="band"><div class="wrap step">
+  <div>
+    <h2>The quantizer rounds every reading</h2>
+    <p>Each block gets a bit-rate code (how finely the block is measured) and a scale factor (the spacing between the values a reading can be rounded to). The spacing is fitted to how strong the block is, and the block is almost all sea.</p>
+    <p id="share" class="lab" style="font-size:15px"></p>
+    <div class="ctl">
+      <div><div class="lab" style="margin-bottom:6px">Bit-rate code</div><div class="seg" id="brc"></div></div>
+      <label>Coarser than standard <b id="scv">×1.0</b><input id="sc" type="range" min="1" max="5" step="0.25" value="1"></label>
+      <div><div class="lab" style="margin-bottom:6px">Block shown</div><div class="seg" id="blk"></div></div>
+    </div>
+    <div class="read">
+      <div><span class="big" id="sq">–</span><span class="lab">signal power ÷ error power</span></div>
+      <div><span class="big" id="bits">–</span><span class="lab">bits per complex sample</span></div>
+    </div>
+  </div>
+  <div class="fig"><div class="plot" style="height:260px"><canvas id="cRuler"></canvas></div>
+    <p class="cap">The 128 in-phase readings of one block, as dots. Teal ticks are the values a reading can become. Each short line shows how far a reading is moved when it is rounded.</p></div>
+</div></section>
+
+<section class="band"><div class="wrap step">
+  <div>
+    <h2>Focusing builds the image and the detector looks for ships</h2>
+    <p>Focusing (turning echoes into an image) gathers each ship's spread-out energy back into one point. The detector (threshold set from nearby sea) then marks anything that stands far enough above its surroundings.</p>
+    <p>In this toy the rounding error spreads out like extra sea, so ships only start to vanish at the coarsest settings. In the real data the paper finds losses already at the quality in use today.</p>
+    <p><span class="k" style="background:var(--ok)"></span>found <span class="k" style="background:var(--bad);margin-left:12px"></span>lost to compression <span class="k" style="background:#c3c9e0;margin-left:12px"></span>missed even uncompressed</p>
+    <div class="ctl">
+      <label>Detector threshold <b id="thv">13 dB above local sea</b><input id="th" type="range" min="8" max="18" step="0.5" value="13"></label>
+      <label>Rougher sea <b id="sev">+0 dB</b><input id="sea" type="range" min="0" max="6" step="0.5" value="0"></label>
+    </div>
+    <div class="read">
+      <div><span class="big" id="nRef">–</span><span class="lab">found uncompressed</span></div>
+      <div><span class="big" id="nCmp">–</span><span class="lab">still found after compression</span></div>
+      <div><span class="big" id="nFa">–</span><span class="lab">false alarms after compression</span></div>
+    </div>
+  </div>
+  <div class="fig pair">
+    <div><div class="tag"><span>Uncompressed</span></div><div class="img"><canvas id="cRef" width="512" height="256"></canvas><svg id="oRef" viewBox="0 0 512 256" preserveAspectRatio="none"></svg></div></div>
+    <div><div class="tag"><span>After the quantizer</span><span id="cmpTag" style="color:var(--mute)"></span></div><div class="img"><canvas id="cCmp" width="512" height="256"></canvas><svg id="oCmp" viewBox="0 0 512 256" preserveAspectRatio="none"></svg></div></div>
+    <p class="cap">Both images use the same brightness scale, so any change is in the data and not the display.</p>
+  </div>
+</div></section>
+
+<footer class="band foot"><div class="wrap">
+  <p style="max-width:90ch">How this toy differs from the paper. The grid is 256 pulses by 512 samples and blocks are 128 samples. The focusing gain is about 1,500 here and about a million on Sentinel-1, so ships take a bigger share of their blocks here than they do in real data. There is no Huffman step (variable-length codes for each level), so the bit counts are fixed-length. Range cell migration (a target's distance changing as the satellite passes) is left uncorrected because it stays under one sample on this grid.</p>
+</div></footer>
+
+<script>
+{
+const NR=512,NA=256,N=NR*NA,BLK=128,RN=3000,DX=1.5,LAM=0.135,W=36,AK=80,FR=1024,FA=512;
+const LEV=[4,5,7,10,16];
+const SHIPS=[{a:62,r:95,c:23},{a:88,r:400,c:20},{a:114,r:240,c:18},{a:142,r:330,c:16.5},{a:170,r:150,c:15.5},{a:196,r:445,c:15}];
+const st={Lc:48,B:0.8,sea:0,brc:0,sc:1,thr:13,p:128,blk:1,grid:true,play:false};
+const $=id=>document.getElementById(id);
+const C={bg:"#0b1433",ink:"#e9edf9",mute:"#a7b2d4",line:"#27346f",sig:"#4fc1c6",ship:"#f7e463",ok:"#5fd38d",bad:"#ff5a3c",blk:"#8f9bff",gone:"#c3c9e0"};
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const gauss=r=>{let u=0;while(!u)u=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*r())};
+function fft(re,im,inv){const n=re.length;for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+  for(let len=2;len<=n;len<<=1){const ang=2*Math.PI/len*(inv?1:-1),wr=Math.cos(ang),wi=Math.sin(ang),hl=len>>1;
+    for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let j=0;j<hl;j++){const a=i+j,b=a+hl,xr=re[b]*cr-im[b]*ci,xi=re[b]*ci+im[b]*cr;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}
+  if(inv)for(let i=0;i<n;i++){re[i]/=n;im[i]/=n}}
+const env=i=>Math.pow(10,-6*i/NR/20);
+const beam=u=>Math.exp(-2*u*u);
+let SB2=0;for(let k=-AK;k<=AK;k++)SB2+=beam(k/W)**2;
+const DOPT=(()=>{const r=rng(3),g=new Float64Array(6000);for(let i=0;i<g.length;i++)g[i]=Math.abs(gauss(r));
+  return LEV.map(M=>{let best=1,bm=1e18;for(let d=.06;d<1.4;d+=.005){let e=0;for(let i=0;i<g.length;i++){const y=(Math.min(Math.floor(g[i]/d),M-1)+.5)*d;e+=(g[i]-y)**2}if(e<bm){bm=e;best=d}}return best})})();
+const seaR=new Float32Array(N),seaI=new Float32Array(N);
+{const r=rng(11);for(let n=0;n<NA;n++)for(let i=0;i<NR;i++){const e=env(i)/Math.SQRT2;seaR[n*NR+i]=gauss(r)*e;seaI[n*NR+i]=gauss(r)*e}}
+const AZ=[];for(let g=0;g<NR/8;g++){const R0=RN+g*8+3.5,hr=new Float64Array(FA),hi=new Float64Array(FA);
+  for(let k=0;k<=2*AK;k++){const b=beam((k-AK)/W),R=Math.sqrt(R0*R0+((k-AK)*DX)**2),ph=-4*Math.PI*R/LAM;hr[k]=b*Math.cos(ph);hi[k]=b*Math.sin(ph)}fft(hr,hi,false);AZ.push([hr,hi])}
+let shR,shI,rawR,rawI,qR,qI,sqnr=0,refP,cmpP,lo=0,hi=1,rawHi=1,refD,cmpD;
+
+function makeShips(){shR=new Float32Array(N);shI=new Float32Array(N);const k2=Math.PI*st.B/st.Lc,h=st.Lc/2;
+  for(const s of SHIPS){const A=env(s.r)*Math.sqrt(10**(s.c/10)/(st.Lc*SB2));
+    for(let n=Math.max(0,s.a-AK);n<=Math.min(NA-1,s.a+AK);n++){const b=beam((n-s.a)/W),R=Math.sqrt((RN+s.r)**2+((n-s.a)*DX)**2),d=R-RN,pa=-4*Math.PI*R/LAM;
+      for(let k=Math.ceil(d-h);k<=Math.floor(d+h);k++){if(k<0||k>=NR)continue;const t=k-d,ph=pa+k2*t*t;shR[n*NR+k]+=A*b*Math.cos(ph);shI[n*NR+k]+=A*b*Math.sin(ph)}}}}
+function makeRaw(){const g=10**(st.sea/20);rawR=new Float32Array(N);rawI=new Float32Array(N);for(let j=0;j<N;j++){rawR[j]=seaR[j]*g+shR[j];rawI[j]=seaI[j]*g+shI[j]}
+  const s=[];for(let j=0;j<N;j+=5)s.push(Math.hypot(rawR[j],rawI[j]));s.sort((a,b)=>a-b);rawHi=s[(s.length*.995)|0]}
+function focus(xr,xi){const h=st.Lc/2,k2=Math.PI*st.B/st.Lc,rr=new Float64Array(FR),ri=new Float64Array(FR);
+  for(let k=0;k<=st.Lc;k++){const t=k-h;rr[k]=Math.cos(k2*t*t);ri[k]=Math.sin(k2*t*t)}fft(rr,ri,false);
+  const cr=new Float32Array(N),ci=new Float32Array(N),ar=new Float64Array(FR),ai=new Float64Array(FR);
+  for(let n=0;n<NA;n++){ar.fill(0);ai.fill(0);const o=n*NR;for(let i=0;i<NR;i++){ar[i]=xr[o+i];ai[i]=xi[o+i]}fft(ar,ai,false);
+    for(let f=0;f<FR;f++){const a=ar[f],b=ai[f];ar[f]=a*rr[f]+b*ri[f];ai[f]=b*rr[f]-a*ri[f]}fft(ar,ai,true);
+    for(let i=0;i<NR;i++){const m=(i-h+FR)%FR;cr[o+i]=ar[m];ci[o+i]=ai[m]}}
+  const P=new Float32Array(N),br=new Float64Array(FA),bi=new Float64Array(FA);
+  for(let i=0;i<NR;i++){const[hr,hq]=AZ[i>>3];br.fill(0);bi.fill(0);for(let n=0;n<NA;n++){br[n]=cr[n*NR+i];bi[n]=ci[n*NR+i]}fft(br,bi,false);
+    for(let f=0;f<FA;f++){const a=br[f],b=bi[f];br[f]=a*hr[f]+b*hq[f];bi[f]=b*hr[f]-a*hq[f]}fft(br,bi,true);
+    for(let n=0;n<NA;n++){const m=(n-AK+FA)%FA;P[n*NR+i]=br[m]*br[m]+bi[m]*bi[m]}}
+  return P}
+function quant(){const M=LEV[st.brc],D=DOPT[st.brc]*st.sc;qR=new Float32Array(N);qI=new Float32Array(N);let es=0,ee=0;
+  for(let n=0;n<NA;n++)for(let b0=0;b0<NR;b0+=BLK){const o=n*NR+b0;let s=0;for(let i=0;i<BLK;i++)s+=rawR[o+i]**2+rawI[o+i]**2;const d=D*Math.sqrt(s/(2*BLK))||1e-9;
+    for(let i=0;i<BLK;i++){const a=rawR[o+i],b=rawI[o+i];const x=Math.sign(a)*(Math.min(Math.floor(Math.abs(a)/d),M-1)+.5)*d,y=Math.sign(b)*(Math.min(Math.floor(Math.abs(b)/d),M-1)+.5)*d;
+      qR[o+i]=x;qI[o+i]=y;es+=a*a+b*b;ee+=(a-x)**2+(b-y)**2}}
+  sqnr=10*Math.log10(es/ee)}
+function detect(P){const T=10**(st.thr/10),g=3,o=9,W1=NR+1,S=new Float64Array((NA+1)*W1);
+  for(let y=0;y<NA;y++){let row=0;for(let x=0;x<NR;x++){row+=P[y*NR+x];S[(y+1)*W1+x+1]=S[y*W1+x+1]+row}}
+  const bs=(y0,x0,y1,x1)=>S[(y1+1)*W1+x1+1]-S[y0*W1+x1+1]-S[(y1+1)*W1+x0]+S[y0*W1+x0];
+  const D=new Uint8Array(N);
+  for(let y=0;y<NA;y++){const ya=Math.max(0,y-o),yb=Math.min(NA-1,y+o),yc=Math.max(0,y-g),yd=Math.min(NA-1,y+g);
+    for(let x=0;x<NR;x++){const xa=Math.max(0,x-o),xb=Math.min(NR-1,x+o),xc=Math.max(0,x-g),xd=Math.min(NR-1,x+g);
+      const m=(bs(ya,xa,yb,xb)-bs(yc,xc,yd,xd))/((yb-ya+1)*(xb-xa+1)-(yd-yc+1)*(xd-xc+1));if(P[y*NR+x]>T*m)D[y*NR+x]=1}}
+  const L=new Int32Array(N).fill(-1),comps=[];
+  for(let j=0;j<N;j++){if(!D[j]||L[j]>=0)continue;const id=comps.length,stk=[j],pix=[];L[j]=id;
+    while(stk.length){const k=stk.pop();pix.push(k);const y=(k/NR)|0,x=k%NR;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const yy=y+dy,xx=x+dx;if(yy<0||yy>=NA||xx<0||xx>=NR)continue;const kk=yy*NR+xx;if(D[kk]&&L[kk]<0){L[kk]=id;stk.push(kk)}}}
+    comps.push(pix)}
+  const big=comps.filter(c=>c.length>=2),near=(c,s,r2)=>c.some(k=>(((k/NR)|0)-s.a)**2+(k%NR-s.r)**2<=r2);
+  return{found:SHIPS.map(s=>big.some(c=>near(c,s,9))),fa:big.filter(c=>!SHIPS.some(s=>near(c,s,25))).length}}
+
+function paint(cv,P,isDb,a,b){const ctx=cv.getContext("2d"),im=ctx.createImageData(NR,NA),d=im.data;
+  for(let j=0;j<N;j++){let v=isDb?10*Math.log10(P[j]+1e-30):P[j];v=Math.max(0,Math.min(1,(v-a)/(b-a)));const k=j*4;d[k]=11+v*229;d[k+1]=20+v*224;d[k+2]=51+v*204;d[k+3]=255}
+  ctx.putImageData(im,0,0)}
+function setStretch(){const s=[];for(let j=0;j<N;j+=7)s.push(10*Math.log10(refP[j]+1e-30));s.sort((a,b)=>a-b);lo=s[(s.length*.5)|0]-1;hi=lo+24}
+function marks(svg,found,ref){svg.innerHTML=SHIPS.map((s,i)=>{const ok=found[i],inRef=ref?ref[i]:true;
+  const col=!inRef?C.gone:ok?C.ok:C.bad,dash=!inRef?' stroke-dasharray="3 3"':'';
+  const x=(!ok&&inRef)?`<path d="M${s.r-6} ${s.a-6}L${s.r+6} ${s.a+6}M${s.r-6} ${s.a+6}L${s.r+6} ${s.a-6}" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>`:"";
+  return `<circle cx="${s.r}" cy="${s.a}" r="11" fill="none" stroke="${col}" stroke-width="2"${dash} vector-effect="non-scaling-stroke"/>${x}`}).join("")}
+
+function fitCanvas(cv){const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;const w=Math.max(1,Math.round(r.width*dpr)),h=Math.max(1,Math.round(r.height*dpr));if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  const ctx=cv.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);return[ctx,r.width,r.height]}
+function drawChirp(){const[c,w,h]=fitCanvas($("cChirp")),m=18,k2=Math.PI*st.B/st.Lc,hl=st.Lc/2;
+  c.strokeStyle=C.line;c.beginPath();c.moveTo(m,h/2);c.lineTo(w-m,h/2);c.stroke();
+  c.strokeStyle=C.sig;c.lineWidth=2;c.beginPath();const steps=Math.max(400,w*2);
+  const k3=Math.PI*st.B/st.Lc*.5;for(let i=0;i<=steps;i++){const t=st.Lc*i/steps,x=m+(w-2*m)*i/steps,y=h/2-Math.cos(k3*t*t+.6*t)*(h/2-m);i?c.lineTo(x,y):c.moveTo(x,y)}c.stroke();
+  c.fillStyle=C.mute;c.font="13px 'Red Hat Text',sans-serif";c.fillText("low pitch",m,h-4);c.textAlign="right";c.fillText("high pitch",w-m,h-4);c.textAlign="left"}
+function drawLine(){if(!rawR)return;const[c,w,h]=fitCanvas($("cLine")),m=10,n=Math.round(st.p),sx=i=>m+(w-2*m)*i/(NR-1),A=3.2*10**(st.sea/20),sy=v=>h/2-v/A*(h/2-m);
+  let lab=[];for(const s of SHIPS){const b=beam((n-s.a)/W);if(b<.04)continue;const d=Math.sqrt((RN+s.r)**2+((n-s.a)*DX)**2)-RN;
+    c.fillStyle=`rgba(247,228,99,${.12+.3*b})`;c.fillRect(sx(d-st.Lc/2),m,sx(d+st.Lc/2)-sx(d-st.Lc/2),h-2*m);lab.push(d)}
+  c.strokeStyle=C.blk;c.setLineDash([4,4]);for(let b=BLK;b<NR;b+=BLK){c.beginPath();c.moveTo(sx(b),m);c.lineTo(sx(b),h-m);c.stroke()}c.setLineDash([]);
+  c.strokeStyle=C.ink;c.lineWidth=1;c.beginPath();for(let i=0;i<NR;i++){const y=sy(rawR[n*NR+i]);i?c.lineTo(sx(i),y):c.moveTo(sx(i),y)}c.stroke();
+  $("lineCap").textContent=`In-phase part of echo line ${n+1}. ${lab.length?lab.length+(lab.length>1?" ships are":" ship is")+" lit by this pulse.":"No ship is lit by this pulse."} Dashed lines mark the quantizer's blocks.`}
+function drawRuler(){if(!rawR)return;const[c,w,h]=fitCanvas($("cRuler")),n=Math.round(st.p),o=n*NR+st.blk*BLK,M=LEV[st.brc];
+  let s=0,sp=0;for(let i=0;i<BLK;i++){s+=rawR[o+i]**2+rawI[o+i]**2;sp+=shR[o+i]**2+shI[o+i]**2}const sig=Math.sqrt(s/(2*BLK)),d=DOPT[st.brc]*st.sc*sig;
+  const X=Math.max(4*sig,M*d*1.06),m=16,px=v=>w/2+v/X*(w/2-m),top=26,bot=h-30;
+  c.strokeStyle=C.line;c.beginPath();c.moveTo(m,bot);c.lineTo(w-m,bot);c.stroke();
+  c.strokeStyle=C.line;c.setLineDash([2,4]);for(let k=1;k<M;k++)for(const sg of[-1,1]){c.beginPath();c.moveTo(px(sg*k*d),top);c.lineTo(px(sg*k*d),bot);c.stroke()}c.setLineDash([]);
+  c.strokeStyle=C.sig;c.lineWidth=2;for(let k=0;k<M;k++)for(const sg of[-1,1]){const x=px(sg*(k+.5)*d);c.beginPath();c.moveTo(x,top-8);c.lineTo(x,bot+6);c.stroke()}
+  const r=rng(5);c.lineWidth=1.2;for(let i=0;i<BLK;i++){const v=rawR[o+i],q=Math.sign(v)*(Math.min(Math.floor(Math.abs(v)/d),M-1)+.5)*d,y=top+10+r()*(bot-top-20);
+    c.strokeStyle="rgba(233,237,249,.45)";c.beginPath();c.moveTo(px(v),y);c.lineTo(px(q),y);c.stroke();c.fillStyle=C.ink;c.beginPath();c.arc(px(v),y,2.6,0,7);c.fill()}
+  c.fillStyle=C.mute;c.font="13px 'Red Hat Text',sans-serif";c.textAlign="center";c.fillText("0",px(0),h-10);c.fillText("−σ",px(-sig),h-10);c.fillText("+σ",px(sig),h-10);
+  c.textAlign="left";c.fillText(`${2*M} allowed values`,m,16);c.textAlign="left";
+  const pct=100*sp/s;$("share").textContent=sp>0?`Ship echoes make up ${pct<.1?pct.toFixed(3):pct.toFixed(1)}% of this block's power. In real Sentinel-1 data a ship is closer to 0.005% of its block.`:"No ship echo falls in this block on this pulse. Move the satellite or pick another block."}
+function drawRawOverlay(){let g="";if(st.grid)for(let b=BLK;b<NR;b+=BLK)g+=`<line x1="${b}" y1="0" x2="${b}" y2="256" stroke="${C.blk}" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`;
+  const y=Math.round(st.p)+.5;$("oRaw").innerHTML=g+`<line x1="0" y1="${y}" x2="512" y2="${y}" stroke="${C.sig}" stroke-width="2" vector-effect="non-scaling-stroke"/>`}
+
+const SV=$("scene"),scx=(a,r)=>{const f=r/511,xl=60-f*60,xr=940+f*60;return xl+(a/255)*(xr-xl)},scy=r=>130+r/511*180;
+function buildScene(){const r=rng(9);let w="";for(let i=0;i<70;i++){const y=135+r()*170,x=r()*1000,l=20+r()*50;w+=`<path d="M${x} ${y}q${l/4} -3 ${l/2} 0t${l/2} 0" stroke="#2c5a8f" stroke-width="1.4" fill="none" opacity="${.35+r()*.4}"/>`}
+  const ships=SHIPS.map((s,i)=>{const x=scx(s.a,s.r),y=scy(s.r),k=.8+s.r/511*.7;return `<g id="sh${i}" transform="translate(${x} ${y}) scale(${k})"><ellipse cx="0" cy="5" rx="16" ry="3" fill="#06102a" opacity=".5"/><path d="M-15 0h30l-6 6h-19z" fill="${C.ship}"/><rect x="-4" y="-6" width="8" height="6" fill="#fff6b8"/></g>`}).join("");
+  SV.innerHTML=`<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1433"/><stop offset="1" stop-color="#16285e"/></linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#123a6e"/><stop offset="1" stop-color="#0c2a55"/></linearGradient><clipPath id="beamClip"><polygon id="bc"/></clipPath><clipPath id="seaClip"><polygon points="60,130 940,130 1000,310 0,310"/></clipPath></defs>
+    <rect width="1000" height="320" fill="url(#sky)"/><polygon points="60,130 940,130 1000,310 0,310" fill="url(#sea)"/>${w}
+    <g clip-path="url(#seaClip)"><polygon id="fp" fill="${C.sig}" opacity=".16"/></g>
+    <g id="bl" stroke="${C.sig}" stroke-width="1" opacity=".5"></g>
+    <g clip-path="url(#beamClip)" id="arcs" fill="none" stroke="${C.sig}" stroke-width="2"></g>${ships}
+    <line x1="60" y1="44" x2="940" y2="44" stroke="#3a4a86" stroke-dasharray="2 6"/>
+    <g id="sat"><rect x="-9" y="-7" width="18" height="14" rx="2" fill="#d7ddf0"/><rect x="-40" y="-4" width="28" height="8" fill="#5b6fd6"/><rect x="12" y="-4" width="28" height="8" fill="#5b6fd6"/><rect x="-4" y="7" width="8" height="5" fill="#9aa5c7"/></g>
+    <text x="940" y="30" text-anchor="end" fill="${C.mute}" font-size="14" style="paint-order:stroke;stroke:#0b1433;stroke-width:4px">flight direction →</text>`}
+let arcT=0;
+function updScene(){const p=st.p,x=scx(p,0),y=44,a1=p-1.25*W,a2=p+1.25*W;
+  $("sat").setAttribute("transform",`translate(${x} ${y})`);
+  const fp=`${scx(a1,0)},${scy(0)} ${scx(a2,0)},${scy(0)} ${scx(a2,511)},${scy(511)} ${scx(a1,511)},${scy(511)}`;$("fp").setAttribute("points",fp);
+  $("bc").setAttribute("points",`${x},${y+8} ${scx(a2,0)},${scy(0)} ${scx(a2,511)},${scy(511)} ${scx(a1,511)},${scy(511)} ${scx(a1,0)},${scy(0)}`);
+  $("bl").innerHTML=`<line x1="${x}" y1="${y+8}" x2="${scx(a1,511)}" y2="${scy(511)}"/><line x1="${x}" y1="${y+8}" x2="${scx(a2,511)}" y2="${scy(511)}"/>`;
+  $("arcs").innerHTML=[0,1,2].map(i=>{const R=((arcT+i/3)%1)*300+20;return `<circle cx="${x}" cy="${y}" r="${R}" opacity="${st.play?1-((arcT+i/3)%1):i?0:.8}"/>`}).join("");
+  SHIPS.forEach((s,i)=>{const b=beam((p-s.a)/W);$("sh"+i).setAttribute("opacity",(.35+.65*Math.min(1,b*1.4)).toFixed(2))});
+  $("pv").textContent=`pulse ${Math.round(p)+1} of 256`}
+function onPulse(){updScene();drawLine();drawRuler();drawRawOverlay()}
+
+function readouts(){const M=LEV[st.brc];$("sq").textContent=sqnr.toFixed(1)+" dB";$("bits").textContent=(2*(1+Math.log2(M))).toFixed(1);
+  const nr=refD.found.filter(Boolean).length,nc=cmpD.found.filter((f,i)=>f&&refD.found[i]).length;
+  $("nRef").textContent=`${nr} of ${SHIPS.length}`;$("nCmp").textContent=`${nc} of ${nr}`;$("nFa").textContent=cmpD.fa;$("cmpTag").textContent=`BRC ${st.brc}${st.sc>1?" ×"+st.sc:""}, ${sqnr.toFixed(1)} dB`}
+function paintFocused(){paint($("cRef"),refP,true,lo,hi);paint($("cCmp"),cmpP,true,lo,hi);marks($("oRef"),refD.found,refD.found);marks($("oCmp"),cmpD.found,refD.found);readouts()}
+let pend=0,job=null;
+function run(level){pend=Math.max(pend,level);if(job)return;job=setTimeout(()=>{const L=pend;pend=0;job=null;
+  if(L>=4)makeShips();if(L>=3){makeRaw();refP=focus(rawR,rawI);setStretch();paint($("cRaw"),(()=>{const a=new Float32Array(N);for(let j=0;j<N;j++)a[j]=Math.hypot(rawR[j],rawI[j]);return a})(),false,0,rawHi)}
+  if(L>=2){quant();cmpP=focus(qR,qI)}
+  refD=detect(refP);cmpD=detect(cmpP);paintFocused();onPulse();drawChirp()},30)}
+
+$("brc").innerHTML=LEV.map((M,i)=>`<button data-i="${i}" aria-pressed="${i===0}">${i}</button>`).join("");
+$("blk").innerHTML=[0,1,2,3].map(i=>`<button data-i="${i}" aria-pressed="${i===1}">${i+1}</button>`).join("");
+$("brc").onclick=e=>{const b=e.target.closest("button");if(!b)return;st.brc=+b.dataset.i;[...$("brc").children].forEach(x=>x.setAttribute("aria-pressed",x===b));run(2)};
+$("blk").onclick=e=>{const b=e.target.closest("button");if(!b)return;st.blk=+b.dataset.i;[...$("blk").children].forEach(x=>x.setAttribute("aria-pressed",x===b));drawRuler()};
+$("lc").oninput=e=>{st.Lc=+e.target.value;$("lcv").textContent=st.Lc+" samples";drawChirp();run(4)};
+$("bw").oninput=e=>{st.B=e.target.value/100;$("bv").textContent=e.target.value+"% of the sampling rate";drawChirp();run(4)};
+$("sc").oninput=e=>{st.sc=+e.target.value;$("scv").textContent="×"+st.sc.toFixed(2).replace(/0$/,"");run(2)};
+$("th").oninput=e=>{st.thr=+e.target.value;$("thv").textContent=st.thr+" dB above local sea";run(1)};
+$("sea").oninput=e=>{st.sea=+e.target.value;$("sev").textContent="+"+st.sea+" dB";run(3)};
+$("pulse").oninput=e=>{st.p=+e.target.value;onPulse()};
+$("grid").onclick=e=>{st.grid=!st.grid;e.currentTarget.setAttribute("aria-pressed",st.grid);drawRawOverlay()};
+let last=0;function loop(t){if(!st.play)return;const dt=Math.min(50,t-(last||t));last=t;st.p=(st.p+dt*.03)%256;arcT=(arcT+dt/900)%1;$("pulse").value=Math.round(st.p);onPulse();requestAnimationFrame(loop)}
+$("play").onclick=e=>{st.play=!st.play;e.currentTarget.setAttribute("aria-pressed",st.play);e.currentTarget.textContent=st.play?"Pause":"Play";last=0;if(st.play)requestAnimationFrame(loop);else updScene()};
+const ro=new ResizeObserver(()=>{drawChirp();drawLine();drawRuler()});["cChirp","cLine","cRuler"].forEach(id=>ro.observe($(id)));
+buildScene();updScene();drawChirp();run(4);
+}
+</script>
+
+</html>
