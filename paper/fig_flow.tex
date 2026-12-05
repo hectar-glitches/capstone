@@ -1,0 +1,65 @@
+\documentclass[border=4pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\begin{document}
+\sffamily\small\hyphenpenalty=10000\exhyphenpenalty=10000
+\begin{tikzpicture}[
+  box/.style={draw=black!60, rounded corners=2pt, align=center, text width=5.0cm,
+              inner sep=5pt, fill=white, font=\sffamily\small},
+  vary/.style={box, draw=blue!60!black, fill=blue!7, line width=0.8pt},
+  stage/.style={box, text width=3.0cm},
+  arr/.style={-{Stealth[length=2.2mm]}, black!70, line width=0.7pt},
+  lab/.style={font=\sffamily\footnotesize\itshape, text=black!65}
+]
+% top
+\node[box, text width=7.2cm] (raw) at (3.6,0) {Raw echoes for one tile, never compressed on board\\
+  \footnotesize 4,096 echo lines by 8,192 samples};
+
+% columns
+\node[box] (L1) at (0,-1.9) {No compression\\ \footnotesize reference branch};
+\node[vary] (R1) at (7.2,-1.9) {FDBAQ encoder at one of eight settings\\
+  \footnotesize the only thing that changes};
+\node[box, text width=3.0cm, fill=black!3] (Q) at (3.6,-3.75) {Quality $Q$ (Eq.~2)\\ \footnotesize original vs decoded samples};
+
+\node[box] (L3) at (0,-5.75) {Range-Doppler focusing\\ \footnotesize parameters estimated here};
+\node[box] (R3) at (7.2,-5.75) {Range-Doppler focusing\\ \footnotesize same parameters, reused};
+\node[box] (L4) at (0,-7.35) {CFAR detector (Eq.~1)};
+\node[box] (R4) at (7.2,-7.35) {CFAR detector (Eq.~1)\\ \footnotesize same settings};
+
+\node[box] (L5) at (0,-9.05) {Reference vessels};
+\node[box] (R5) at (7.2,-9.05) {Detections after compression};
+
+\node[box, text width=7.2cm] (M) at (3.6,-10.75) {Match within 12 pixels\\
+  \footnotesize each reference vessel is kept or lost at this setting};
+
+% bottom row
+\node[stage] (B1) at (-0.3,-12.75) {Repeat for 8 settings\\ and 26 tiles\\ \footnotesize 1,830 vessels, 14,221 outcomes};
+\node[stage] (B2) at (3.6,-12.75) {Logistic model of loss (Eq.~3)\\ \footnotesize quality and contrast};
+\node[stage] (B3) at (7.5,-12.75) {Required quality $Q_5$ (Eq.~4)\\ \footnotesize with bootstrap interval};
+
+% held-fixed band
+\begin{scope}[on background layer]
+\node[fill=black!5, rounded corners=4pt, fit=(L3)(R4), inner sep=7pt] (fixed) {};
+\end{scope}
+\node[lab, anchor=south] at ($(L3.north)!0.5!(R3.north)+(0,0.12)$) {held fixed for every setting};
+
+% arrows
+\draw[arr] (raw.south) -- ++(0,-0.35) -| (L1.north);
+\draw[arr] (raw.south) -- ++(0,-0.35) -| (R1.north);
+\draw[arr] (L1) -- (L3);
+\draw[arr] (R1) -- (R3);
+\draw[arr, dashed, black!50] ($(L1.south east)+(-0.35,0)$) -- ($(Q.north west)+(0.35,0)$);
+\draw[arr, dashed, black!50] ($(R1.south west)+(0.35,0)$) -- ($(Q.north east)+(-0.35,0)$);
+\draw[arr] (L3) -- (L4);
+\draw[arr] (R3) -- (R4);
+\draw[arr] (L4) -- (L5);
+\draw[arr] (R4) -- (R5);
+\draw[arr, dashed] (L3.east) -- node[lab, above]{parameters} (R3.west);
+\draw[arr] (L5.south) -- ++(0,-0.4) -| ($(M.north)+(-1.2,0)$);
+\draw[arr] (R5.south) -- ++(0,-0.4) -| ($(M.north)+(1.2,0)$);
+\draw[arr] (M.south) -- ++(0,-0.45) -| (B1.north);
+\draw[arr] (B1) -- (B2);
+\draw[arr] (B2) -- (B3);
+\end{tikzpicture}
+\end{document}

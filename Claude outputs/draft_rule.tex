@@ -1,0 +1,844 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage[protrusion=true,expansion=false]{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\usepackage{parskip}
+
+\title{Too Much Data, So Little Space}
+\date{4 December 2026}
+
+\sloppy
+
+\begin{document}
+\maketitle
+
+\section*{Abstract}
+
+Sentinel-1 quantizes its radar echoes on board before downlink using Flexible Dynamic
+Block Adaptive Quantization. How much compression is applied is set by how closely the
+decoded samples must match the originals. We ask how much compression can be applied
+before a downstream detector starts missing faint vessels. Using ESA's release of
+uncompressed Sentinel-1C and 1D Level-0 stripmap data, we compress raw echoes with a
+reimplemented FDBAQ encoder at eight settings. We then focus every version through one
+unchanged range-Doppler processor and count the vessels a cell-averaging CFAR detector
+can no longer find. Across 26 tiles from four scenes and 1,830 reference vessels, holding
+vessel loss at or below 5\% requires a measured signal-to-quantization-noise ratio of
+19.8~dB with a 95\% confidence interval of 17.0 to 21.9~dB. One setting matches the
+quality Sentinel-1 delivers today and reaches 13.2 to 13.4~dB in co-polarization. There
+we lose 12.7\% of the reference vessels. In the co-polarized tiles of a port scene with
+faint targets we lose 25.6\%. The quality needed to hold loss at 5\% depends on the
+scene because it ranges over 7.7~dB and ranges over 6.1~dB once we consider how faint or bold vessel contrast it. No single global sample-accuracy target can satisfy a detection requirement
+everywhere. The number has to come from counting the vessels that go missing,
+not from deciding how close the samples should be. We give those counts for
+Sentinel-1 and the same ladder works for any other job the data is used for.
+
+\section*{Changes Since the October Proposal}
+
+The October proposal planned a broad benchmark. It would compare three
+classical codecs and a learned TerraFM embedding on focused images score them against xView3-SAR labels, and check detections against AIS in a PostGIS
+database. ESA's release of uncompressed Level-0 data (Azcueta et al., 2026) made a sharper
+question possible, so the project changed course. Every section below has been rewritten
+since October.
+
+\begin{itemize}
+\item The research question is narrower. It now asks what quality the on-board FDBAQ
+quantizer must deliver for vessel detection, instead of which of several representations
+compresses best. HEVC, JPEG2000, the learned embedding, the AIS database and the dashboard
+are out of scope.
+\item The data changed. The proposal used focused images that had already been compressed
+on board. This draft uses raw echoes that never went through FDBAQ, with 26 tiles from four
+scenes and 1,830 reference vessels.
+\item The method is new. I reimplemented FDBAQ from the Sentinel-1 specification and built
+a range-Doppler processor, so compression happens before focusing as it does on the
+satellite. The reference set is now the detector's own output on uncompressed images
+instead of xView3-SAR labels. Loss is modelled with logistic regression, and its
+uncertainty comes from a tile bootstrap.
+\item The results are new. The proposal had one synthetic test. This draft reports the
+19.8~dB requirement, the 12.7\% loss at today's quality, the scene effect, the
+concentration of loss on faint vessels and the polarization difference.
+\item The Literature Review was rebuilt around the new gap. It now covers on-board
+quantization, vessel detection and task-based compression, and drops the latency, CCSDS
+and CEOS material that no longer bears on the question.
+\item The 5\% loss target now comes from a published mission requirement (Zonno et al.,
+2019).
+\item The Discussion compares three ways of modelling compression error on one tile, and
+reports a mechanism that was tested and rejected.
+\end{itemize}
+
+
+\section*{Introduction}
+
+A synthetic aperture radar satellite collects echoes faster than it can transmit them.
+Sentinel-1 handles this by quantizing every pulse on board with a compression algorithm
+called Flexible Dynamic Block Adaptive Quantization (Attema et al., 2010). The algorithm
+cuts each echo line into blocks of 256 samples and looks at how strong and how variable
+each block is. Bright, busy blocks get more bits. Dark, quiet blocks get fewer. More bits
+mean the decoded samples sit closer to the originals, so less error is added. How coarsely to quantize is decided by how closely the
+decoded samples must match the originals, measured as a signal-to-quantization-noise
+ratio.
+
+For maritime surveillance
+the data exists to answer whether a vessel is present. The encoder is built to keep the total squared error small (the gap between
+original and decoded). The encoder spends more bits where the signal varies most, which is why
+dark water gets fewer bits than bright coast. It also treats every unit of error as
+costing the same wherever. It has no way to know that error on a faint vessel
+costs a detection while the same error over empty sea costs nothing. Detection depends
+only on whether a vessel is brighter than its local background. It is, therefore, even harder to locate small fishing boats as they can be easily be glossed over due to the small error. However, those are the vessels this task exists to better identify: illegal, unreported and unregulated (IUU) vessels. The cost of IUU fishing is estimated at between
+\$10~billion and \$23.5~billion a year (Agnew et al., 2009). There is also a correlation between IUUs and abuse of the crew, since countries
+where modern slavery is more common also report less of the fish they catch (Tickler et
+al., 2018), and the United Nations has examined trafficking in persons on IUUs
+alongside migrant smuggling and drug trafficking as organized crime in the industry
+(UNODC, 2011). Therefore, these IUUs present both an economic and moral issue.
+
+The
+published characterization of FDBAQ is radiometric (Attema et al., 2010), reporting bit
+rate, quantization noise and the near-linear relation between bits per sample and achieved
+quality. The dark-vessel detection
+literature, including xView3-SAR (Paolo et al., 2022) and the work built on it (Paolo et
+al., 2024), begins from products that have already been compressed, downlinked and
+focused, treating on-board compression as a fixed precondition. Without uncompressed data, the only way to measure what compression does to vessel
+detection is to add noise to a finished image at the level a compression setting is
+expected to produce. That shortcut gets the error wrong in two ways. It adds the error
+after focusing, when real quantization error enters before focusing and is then spread
+out and recombined by it. It also adds the same amount of error everywhere, when real
+quantization error grows and shrinks with the strength of the local echo. One recent
+preprint does count how many detections survive compression on Sentinel-1 stripmap data
+(Chrabot, 2026). It tests general-purpose compressors (codecs built for ordinary images
+and files) on Level-0 products (raw echoes, before any focusing). Those products have
+already been through FDBAQ once on board. So the preprint measures a second round of
+compression stacked on the first, and the on-board quantizer itself stays out of reach.
+
+That changed when ESA released uncompressed Sentinel-1C and 1D Level-0 data (Azcueta et
+al., 2026). Raw echoes that never went through FDBAQ can now be quantized by an encoder
+that follows the specification on board, focused, and compared against the same echoes left
+untouched to see how detection varies with different specifications. Any vessel that disappears was lost to the quantizer. This
+paper uses that release to answer three questions. How much quality does vessel detection
+need? How many vessels are lost at the quality Sentinel-1 delivers today? Does the answer
+change from one scene to another?
+
+\section*{Method}
+
+The experiment compares each patch of ocean against itself. For every tile, the focusing
+and the detector are held constant and only the quantization changes, so each vessel serves
+as its own control. The comparison is repeated on 26 tiles from four scenes, and the
+results are pooled across them.
+
+We reimplemented FDBAQ against the Sentinel-1 Level-0 specification (Airbus Defence and
+Space GmbH, 2021). The encoder cuts each echo line (everything recorded from one pulse) into blocks of 256
+samples (single readings of the echo). Each block gets one of five bit-rate codes, BRC~0 to~4. These allow 4, 5, 7, 10 and 16 magnitude
+levels. Each block also gets a scale factor (the
+spacing between those values), chosen from a table of 256 options. Each sample is two
+numbers, the in-phase and quadrature parts (together they give strength and timing), and
+both parts share the same scale factor.We use
+the specification's Huffman code lengths (variable-length codes for each level) to compute
+the true bit rate, and we include its simple-reconstruction path (exact storage for very
+weak blocks). The specification says how to decode but not how to encode. The choice of
+scale factor on board is therefore an assumption of this work. We pick the table entry
+nearest the block's measured standard deviation (typical size of the samples). Eight
+settings span a measured quality ladder from about 25~dB down to 4~dB, bracketing the
+quality in use today and several coarser alternatives.
+
+Focusing uses a range-Doppler processor (the standard SAR focusing algorithm). It works
+in two directions. Range compression (sharpening each pulse in distance) correlates each
+echo line with the transmitted chirp (the frequency sweep the radar sends). The line is
+zero-padded to its own length plus the chirp length, so
+that echoes near the end of the line do not wrap around to the start. Azimuth compression
+(combining hundreds of successive pulses) then sharpens each target along the flight
+direction. Before it runs, two corrections are needed. The Doppler centroid (where the
+antenna beam points) is estimated from the data. Range cell migration (a target's distance
+changing as the satellite passes) is corrected so each target stays in one range sample.
+The azimuth chirp rate (how fast a target's echo frequency shifts) depends on distance, so
+it is computed separately at each range. All focusing parameters are estimated once per
+tile on the uncompressed data and reused for every compressed version. Any difference
+between two images therefore comes from the quantizer and not from the processor.
+
+Detection uses cell-averaging CFAR (threshold set from nearby clutter). Around each pixel
+it skips a guard band (pixels left out around the target) of 6 pixels and estimates the
+sea from a training ring (pixels used to estimate sea) of 12 pixels beyond that. Call the pixel's amplitude $A$ and the average amplitude over the training ring $m$. The
+pixel is detected when
+\begin{equation}
+20 \log_{10} \frac{A}{m} > 13~\text{dB},
+\label{eq:cfar}
+\end{equation}
+and an object must cover at least two pixels. Because $A$ and $m$ are amplitudes, the
+factor of 20 turns their ratio into decibels. A margin of 13~dB means the pixel's
+amplitude is about 4.5 times the local average, or about 20 times in power. The ring leaves
+out the guard band so that a vessel's own brightness does not raise the estimate of the
+sea it is compared against. The reference vessel list is the detector's own output on the uncompressed
+image. A vessel counts as retained when a detection falls within 12 pixels of its
+reference position. Every number in this paper therefore measures what compression costs
+relative to the detector's uncompressed performance. That is the right comparison for
+this question. It permits no claim about absolute detection rates, and none about which
+vessels were broadcasting their position.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_cfar.png}
+\caption{How the detector decides, shown on one real vessel from EE95, tile 1,
+co-polarized. The same detector runs on both images. The yellow box is the pixel under
+test. The dashed square is the guard band (pixels left out around the target), 6 pixels
+on each side. The solid square is the outer edge of the training ring (pixels used to
+estimate sea), 12 pixels beyond the guard. A pixel counts when it is 13~dB brighter than
+the average over that ring. In (a), on the uncompressed image, two pixels pass, shown in
+green, so the vessel goes on the reference list. In (b) the raw samples were compressed
+at BRC~0 before focusing. Only one pixel still passes, shown in red. That is below the
+two-pixel minimum, so there is no detection inside the 12-pixel match radius, the blue
+circle, and the vessel counts as lost. Both panels use the same brightness scale.}
+\label{fig:cfar}
+\end{figure}
+
+The corpus is four scenes from the uncompressed release, cut into 26 tiles of 4,096 echo
+lines by 8,192 range samples. Together they hold 1,830 reference vessels across the HH,
+HV, VV and VH channels (transmit and receive polarization pairs). The quality of the compression is measured per
+tile and per setting over the raw samples. For the original samples $x$ and their decoded
+versions $\hat{x}$,
+\begin{equation}
+Q = 10 \log_{10} \frac{\sum |x|^2}{\sum |x - \hat{x}|^2},
+\label{eq:quality}
+\end{equation}
+which is the power of the original samples divided by the power of the error, in
+decibels. Here $|x|^2$ is the power of one sample, and $x - \hat{x}$ is the error that
+compression added to it. The sums run over every sample in the tile, so $Q$ describes the
+tile as a whole. A quality of 13.3~dB means the signal carries about 21 times the power of
+the error, and every extra 10~dB means ten times less error. Because $Q$ is measured on the
+raw samples before focusing, it says how well the sea survived compression, not whether
+any vessel did. Finding that out is the job of the detector and the model below. We measure it from the setting because the same
+setting reaches different quality on different channels, by up to 8~dB. Cross-polarized
+sea is dark enough that many of its blocks fall into
+simple reconstruction, where small samples are stored exactly as the original because there isn't enough delta between the bright and dark pixels.
+
+The experiment has one manipulated variable, one covariate
+(measured but not controlled) and one yes-or-no outcome. The manipulated variable is
+compression quality. We control compression quality by choosing a bit-rate code and a scale factor, and
+we measure the result in decibels. The covariate is vessel contrast. It is each vessel's peak over its local sea background in decibels,
+and the scene fixes it. The outcome for one vessel at one setting is retained or lost.
+A yes-or-no outcome calls for a logistic model because it predicts the probability of a yes or no
+rather than a linear one. For each vessel at each setting, the model gives the chance that
+the vessel is lost,
+\begin{equation}
+p = \frac{1}{1 + e^{-z}}, \qquad z = b_0 + b_1 Q + b_2 C,
+\label{eq:loss}
+\end{equation}
+where $Q$ is the quality and $C$ is the vessel's contrast, both in decibels. The fit
+chooses $b_0$, $b_1$ and $b_2$. A negative $b_1$ means more quality lowers the chance of
+loss, and a negative $b_2$ means brighter vessels are lost less often. The last step turns
+$z$ into a chance between 0 and 1. Fitted on all scenes together, $b_0 = 2.40$,
+$b_1 = -0.142$ and $b_2 = -0.162$. The same formula fitted to one scene's data gives that
+scene's curve. Because we set quality and did not set contrast, we read $b_1$ as cause and
+$b_2$ as association only. This is because vessels may also be larger or sit in
+calmer water, so contrast can stand in for things we did not measure.
+We then run the fitted formula backwards. For a group of $N$ vessels with contrasts
+$C_1$ to $C_N$, the required quality $Q_5$ is the quality at which their average predicted
+loss reaches 5\%,
+\begin{equation}
+\frac{1}{N} \sum_{i=1}^{N} p(Q_5, C_i) = 0.05.
+\label{eq:q5}
+\end{equation}
+Each term $p(Q_5, C_i)$ is the chance from Equation~\ref{eq:loss} that vessel $i$ is lost
+at quality $Q_5$. Averaging those chances over the group gives the share of its vessels
+the formula expects to lose. The equation has no closed-form solution, so we find $Q_5$
+numerically, narrowing the search until the average lands on 5\%. Raising the quality
+lowers every term, so there is only one answer. The group can be all 1,830 vessels, the
+vessels of one scene, or any other list, and the per-scene results in Table~\ref{tab:sites}
+come from changing that list. We set the target at 5\% because the
+requirements for Sentinel-1 Next Generation call for ships of 15~m to be detected with
+95\% probability at sea state 5 (Zonno et al., 2019). A vessel removed by compression is
+one the detector can no longer find. A mission that must find 95\% of ships therefore
+cannot let compression alone cost more than 5\%. That makes 5\% the most generous
+allowance compression could have. In practice compression shares that budget with every
+other cause of a miss, such as sea state, ship size and detector error, so the real
+allowance is smaller.
+
+We need to check three things before the required quality of 19.8~dB can be trusted. The first
+is independence. The model treats each of the 14,221 observations, one vessel at one
+setting, as independent of the rest when they are not. The same vessel appears once at each
+of the eight settings, and vessels in the same tile share a scene, a sea state and a
+focusing pass. The model's own standard errors
+would therefore come out too small, and the interval would claim more certainty than the
+data supports. We estimate the uncertainty through building 2,000 new versions of
+the dataset. Each one is made by picking 26 tiles at random from our 26, where the same
+tile can be picked more than once. We recompute the required quality on each version,
+which gives 2,000 answers. The middle 95\% of those answers is the interval we report.
+This method is called a nonparametric percentile bootstrap. Picking whole tiles keeps
+each vessel's eight settings and its neighbours together, so the interval shows how much
+the answer moves from one patch of sea to another. Fitted scene by scene, even the most forgiving scene requires 15.2~dB,
+above the 13.2 to 13.4~dB delivered today.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{fig_boot.png}
+\caption{How the interval on the required quality is built. The required quality is the
+quality the compressed samples must reach to lose no more than 5\% of the vessels the
+detector finds on uncompressed data. The 5\% is a target we chose. A looser target
+lowers the requirement and a stricter one raises it. (a) The top row is the measured
+data. Each box is one of the 26 tiles, coloured by the scene it came from, and each is
+used once. Every row below is one resample. It draws 26 tiles at random from the 26, so
+some tiles are picked more than once and others not at all. A filled box was picked once,
+$\times2$ or $\times5$ means that tile was picked two or five times and its vessels count
+that many times over, and an empty box was left out. The number on the right of each row
+is the required quality refitted on that row's tiles alone. The top row gives 19.8~dB.
+The resamples give different answers because each one leans toward different scenes.
+Resample~1 holds more vessels from 5361, the most forgiving scene, and gives 18.1~dB.
+Resample~3 holds more from F846, the strictest, and gives 20.7~dB. Three of the 2,000
+resamples are shown. (b) All 2,000 answers. The middle 95\% runs from 17.0 to 21.9~dB,
+shaded green. The orange band is the 13.2 to 13.4~dB delivered today. The triangles show
+each scene fitted on its own. Even the most forgiving scene, 5361, requires 15.2~dB.}
+\label{fig:boot}
+\end{figure}
+
+The second is that the two predictors do not overlap. They are close to orthogonal
+(unrelated to each other) by design, because quality changes between settings within a
+tile while contrast changes between vessels.
+
+The third is that the answer sits inside the data. Observed loss runs from about 1\% to
+46\%, so the 5\% crossing falls within it. The reported requirement is an interpolation
+(inside the range we measured) and not an extrapolation.
+
+\section*{Results}
+
+At the lowest bit-rate code, BRC~0, measured quality is 13.2 to 13.4~dB in
+co-polarization and 15.4 to 21.1~dB in cross-polarization. This matches the quality
+Sentinel-1 delivers today. At that setting we lose 9.3\% of the reference vessels. The
+loss is 12.7\% in co-polarization and 4.4\% in cross-polarization. Most of that
+difference comes from quality. Cross-polarized sea is dark enough that many of its
+blocks fall into simple reconstruction (exact storage for very weak blocks), so the same
+setting reaches higher quality there. Given the co-polarized quality of 13.3~dB, the
+model's predicted loss for cross-polarized vessels rises from 6.8\% to 10.4\%, close to
+the 11.6\% it predicts for co-polarization. Their vessels are only slightly brighter,
+with a median contrast of 16.9~dB against 16.1~dB. Cross-polarization is thus protected
+mostly by how the quantizer treats very weak blocks. A
+smaller advantage remains that neither quality nor contrast explains, and we leave it
+open.
+
+Holding vessel loss at or below 5\% requires 19.8~dB, with a 95\% interval of 17.0 to
+21.9~dB from the tile bootstrap, fitted over 1,830 vessels and 14,221 vessel-by-setting
+tests. The odds of losing a vessel fall by a factor of about four for every 10~dB of additional quality, and by about
+40\% for every 3~dB of additional contrast over local sea.
+
+The requirement is not a single number. Fitted scene by scene, the formula gives each
+scene its own curve. Table~\ref{tab:coef} lists the fitted values. The curves differ. For a
+vessel standing 16~dB above the sea, at the 13.3~dB delivered today, the formula gives a
+7.5\% chance of loss in 5361 and a 17.6\% chance in F846. In F846 that comes from
+$z = 5.14 - 0.180 \times 13.3 - 0.268 \times 16 = -1.54$, so $p = 1/(1+e^{1.54})$. At
+19.8~dB the same vessel has a 3.1\% chance in 5361 and 6.2\% in F846. A scene's curve
+captures everything about it other than vessel brightness, including its sea state, its
+clutter and how it was processed.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Fitted values of the loss formula, by scene and pooled.}
+\label{tab:coef}
+\begin{tabular}{lrrr}
+\toprule
+Scene & $b_0$ & $b_1$ (per dB quality) & $b_2$ (per dB contrast) \\
+\midrule
+5361 & 2.29 & $-0.142$ & $-0.182$ \\
+7662 & 1.11 & $-0.125$ & $-0.110$ \\
+EE95 & 5.28 & $-0.183$ & $-0.282$ \\
+F846 & 5.14 & $-0.180$ & $-0.268$ \\
+All scenes & 2.40 & $-0.142$ & $-0.162$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The required quality for a group of vessels comes from Equation~\ref{eq:q5}. It
+therefore depends on two inputs, a curve and a list of vessels. Table~\ref{tab:sites}
+reports it per scene, computed three ways by changing one input at a time.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Required quality for 5\% vessel loss, by scene. Median contrast is how far the
+typical vessel stands above the sea. Own vessels applies each scene's fitted curve to that scene's own
+vessels, which is the real requirement for the scene. Common vessels applies each scene's
+curve to the contrasts of all 1,830 vessels, so every scene is judged on the same vessels.
+Shared curve applies one curve, fitted to all scenes together, to each scene's own vessels.
+Lost at BRC~0 is the share of vessels lost at the quality delivered today. Spread is the
+highest value in a column minus the lowest.}
+\label{tab:sites}
+\begin{tabular}{lrrrrrr}
+\toprule
+Scene & Vessels & \begin{tabular}[b]{@{}r@{}}Median\\contrast\end{tabular}
+ & \begin{tabular}[b]{@{}r@{}}Own\\vessels\end{tabular}
+ & \begin{tabular}[b]{@{}r@{}}Common\\vessels\end{tabular}
+ & \begin{tabular}[b]{@{}r@{}}Shared\\curve\end{tabular}
+ & \begin{tabular}[b]{@{}r@{}}Lost at\\BRC~0\end{tabular} \\
+\midrule
+5361 & 374 & 17.9 dB & 15.2 dB & 17.1 dB & 18.1 dB & 4.3\% \\
+7662 & 796 & 15.7 dB & 19.1 dB & 18.0 dB & 21.3 dB & 6.9\% \\
+EE95 & 257 & 19.0 dB & 18.4 dB & 22.6 dB & 16.8 dB & 8.9\% \\
+F846 & 403 & 16.0 dB & 22.8 dB & 23.2 dB & 19.7 dB & 19.1\% \\
+\midrule
+Spread & & & 7.7 dB & 6.1 dB & 4.5 dB & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The own-vessels column uses each scene's curve with that scene's own vessels, which is the
+real requirement for the scene. The common-vessels column uses each scene's curve with the
+contrasts of all 1,830 vessels pooled together. Every scene is judged on the same vessels,
+so any difference left comes from the curves. The shared-curve column does the opposite.
+It uses the pooled curve from Table~\ref{tab:coef} with each scene's own vessels, so any
+difference left comes from the vessels. These are calculations on the fitted formula, not
+new runs, and they assume a vessel's chance of loss depends only on its contrast and its
+scene's curve.
+
+With the same vessels everywhere, the scenes still differ by 6.1~dB, so the scene effect
+is not just a matter of some scenes having fainter vessels. With the same curve
+everywhere, the vessel populations alone differ by 4.5~dB, so vessel brightness matters
+too. The two do not add up to the 7.7~dB total because they partly cancel. EE95 shows
+this most clearly. It has the brightest vessels in the corpus, which makes it look easy at
+18.4~dB. Given the same vessels as everyone else, its curve turns out to be one of the
+harshest, at 22.6~dB. Table~\ref{tab:coef} shows why, since its $b_0$ is the largest of
+the four.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_curves.pdf}
+\caption{Reference vessels lost against measured compression quality, one curve per
+scene. Each point pools every tile of that scene, both polarizations together, at one of
+the eight encoder settings. Quality is measured on the raw samples rather than assumed
+from the setting. The orange band marks BRC~0, the setting that matches the quality
+Sentinel-1 delivers today, and each scene's loss there is ringed and labelled. The band
+sits at 14.2 to 15.2~dB, above the 13.2 to 13.4~dB quoted for co-polarization, because
+cross-polarized tiles reach higher quality at the same setting. The green line marks the
+19.8~dB this work finds necessary for 5\% loss, and the green band its 95\% interval of
+17.0 to 21.9~dB. The whole interval lies above the orange band, so the shortfall is not a
+borderline call. The curves do not coincide. At BRC~0 the scenes lose from 4.3\% of their
+vessels at 5361 to 19.1\% at F846, and the gap between them widens as quality falls. At
+the two finest settings some cross-polarized tiles are reconstructed without any error,
+so their quality is undefined. Those tiles drop out of the two highest points, which
+causes the slight reversal at the right. 26 tiles, 1,830 vessels, four scenes.}
+\label{fig:curves}
+\end{figure}
+
+Figure~\ref{fig:curves} shows the same result as a figure. At the same compression
+quality, different scenes lose different fractions of their vessels.
+
+F846, a port scene, is the worst case in the corpus. It requires 22.8~dB. At BRC~0, the
+setting that matches the quality delivered today, we lose 25.6\% of the reference vessels
+in its co-polarized tiles and 36.7\% of the 90 vessels in its worst tile. Its vessels are
+not the faintest in the corpus. Those are in 7662, with a median contrast of 15.7~dB
+against 16.0~dB for F846. Yet 7662 loses 6.9\% of its vessels at BRC~0 where F846 loses
+19.1\%. F846 is the scene effect at its strongest, not simply a scene of faint vessels.
+
+Within every scene, the loss falls on faint vessels. Vessels with contrast below 16~dB
+make up 45\% of the reference set and 95\% of the vessels lost at BRC~0. Below 15~dB, 23\%
+of vessels are lost. Above 19~dB, 3 of 615 are. Compression removes faint vessels while
+bright ones in the same frame survive. Small vessels tend to return weak echoes, so this
+is the route by which compression would reach them. Our reference set records no vessel
+sizes and no AIS (the position signal ships broadcast), so we state the result as
+contrast dependence and make no claim about which vessels were broadcasting.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_chips.pdf}
+\caption{The same patch of sea in EE95, tile 1, co-polarized, at three compression
+settings beside the uncompressed reference. Reference vessels are circled. Green means
+the detector still finds them, and red and crossed means it does not. Panel~(b), at
+25.2~dB, is finer than the 19.8~dB this work finds necessary, and all sixteen vessels
+survive. Panel~(c), at 13.3~dB, matches the quality Sentinel-1 delivers today, and two of
+the sixteen are gone. Panel~(d), at 7.5~dB, loses five. All four panels use an identical
+decibel stretch, so the change is in the data and not in the display.}
+\label{fig:chips}
+\end{figure}
+
+Figure~\ref{fig:chips} shows what the loss percentages look like on the image. The faint
+vessels go first while the bright ones in the same frame stay obvious.
+\section*{Discussion}
+
+The quality a detection task requires varies by 6~dB between scenes even when the vessel
+population is constant, so no single global setting can be correct. A setting chosen to
+protect the most demanding scene spends bits the other scenes do not need. A setting
+chosen for the average loses vessels wherever the sea and the target brightness leave
+vessels close to the detection threshold. On this corpus the quality delivered today does
+the second. The implication is that quality for detection would need to respond to the
+scene. That cannot happen vessel by vessel, because the quantizer never sees a vessel, as
+the Background showed. It would have to happen at the scale of a scene or a region. FDBAQ
+already adapts block by block, but only to the statistics of the signal. The argument here
+is that the allocation should also respond to what the data is for. What drives the
+difference between scenes is not something this study measured. Wind and sea state are the
+obvious candidates, and until the driver is known, a scene-adaptive rule cannot be
+designed.
+
+Our results also bear on how such questions are studied. To separate how much
+quantization error there is from how it is structured, we ran three paths on one tile, EE95
+tile 1 in co-polarization, with one reference image, one vessel list and one detector. Path
+A applies the real quantizer to the raw samples. Path B replaces it with white noise
+(random error spread evenly) in the raw samples, carrying exactly the same error energy as
+A. This keeps the amount of error fixed and changes only its structure. Path C adds white
+noise to the already-focused image at A's error energy there. This is the shortcut used
+when no uncompressed data is available, and it takes focusing out of the comparison. The
+three paths require 20.3, 16.7 and 23.8~dB respectively. C's figure is an extrapolation,
+because that path never gets below 5\% loss within the measured range. A against B shows
+that the structure of real quantization error costs about 3.6~dB beyond its amount. B
+against C shows that focusing is not neutral. This reverses what the same two paths showed
+on the same tile before we corrected a defect in range compression, which wrapped the end
+of each echo line back onto its start, and we cannot yet explain the reversal. On this
+tile the shortcut errs in both directions. It loses more vessels than the real quantizer at
+the finest settings, 5.7\% against 4.1\% at BRC~4, and fewer at the coarsest, 30.9\%
+against 47.4\%. These are results from one tile of 97 vessels, where a few vessels move a
+percentage by several points, and they need repeating across the corpus before the
+shortcut can be called unreliable in general.
+
+We also tested a mechanism for the gap between A and B, and rejected it. The hypothesis was
+that a vessel raises the scale factor of its own 256-sample block and so pays for its own
+brightness with a coarser quantizer. It rests on two assumptions, and both fail. The first
+is that a vessel contributes enough power to its raw block to change that block's scale
+factor. It falls short by more than four orders of magnitude, for the reason given in the
+Background. The second is that the high error measured around vessels belongs to the
+vessels. That measure divides the error near a vessel by the error over the surrounding
+sea. Where that sea is in simple reconstruction its error is close to zero, so the ratio
+comes out large even where the error near the vessel is small. The hypothesis also makes
+three predictions, and we measured all three. Vessels should sit in raw blocks brighter
+than the tile median. Their footprints are instead 2.2~dB darker than the median, against
+0.8~dB darker for random positions. Vessel blocks should never fall into simple
+reconstruction. In fact 92.7\% of cross-polarized footprint blocks do so at BRC~0, against
+3.8\% in co-polarization. The extra loss should grow with footprint brightness. It is
+instead largest in the darkest third of footprints, at 11.7 percentage points, and smallest
+in the brightest third, at 3.1. We therefore report the 3.6~dB structure penalty as a
+measurement whose cause remains open.
+
+A change to the lowest scale-factor thresholds on Sentinel-1C and 1D is under
+consideration (Azcueta et al., 2026), intended to save bits over very dark water. Our
+results bear on it conditionally. A change that pushed tile-wide quality toward single
+digits would fall far below the requirement measured here. A change confined to the darkest
+blocks might cost little. In our tests the blocks at the bottom of the scale-factor range
+held 4.6\% of the quantization error and accounted for none of the lost vessels, and
+cross-polarization already gains from simple reconstruction over dark sea. Which case
+applies depends on how the change is scoped, and we have not determined that.
+
+\section*{Plans for the Spring}
+
+The spring semester turns these limitations into the next round of work. The first step
+is to check the main result against the two choices most likely to shape it. The forced
+settings will be replaced by an encoder that picks a bit-rate code for each block, as
+Sentinel-1 does, and run through the same ladder. That will show whether the 12.7\% loss
+applies to Sentinel-1 as it operates or comes partly from forcing one code across a tile.
+The required quality will also be refitted across a range of detector thresholds, minimum
+object sizes and match radii, to see how much of the loss comes from the two-pixel minimum
+rather than from compression.
+
+The second step is to explain the scene effect instead of only measuring it. Wind speed
+and sea state will be recorded for every tile and added to the model. If they account for
+the spread between scenes, a rule that sets quality by scene becomes something that can be
+designed. If they do not, the search moves to other properties of the sea. More scenes will
+be added from the uncompressed release at the same time, and the location of scene 5361
+will be checked against EE95. With enough scenes the bootstrap can resample whole scenes,
+which gives an interval that reflects all the variation in the data.
+
+The third step is to move the remaining results from one tile to the whole corpus. The
+comparison of error paths and the footprint measurements will be repeated on every rebuilt
+tile, so the Discussion no longer rests on 97 vessels. The detector will also be run on
+multilooked images, which average several looks as operational products do, to see whether
+some faint vessels lost to compression come back. If ESA releases uncompressed IW data, the
+study will be repeated in that mode, since it is the one most maritime monitoring uses.
+
+The last step is the paper itself. The draft will be cut to the four-page full-paper
+format for IGARSS 2027. The pipeline will be put under version control first, so that every
+number in the paper can be reproduced from one command.
+
+\section*{Conclusion}
+
+Vessel detection on Sentinel-1 stripmap data requires about 19.8~dB of raw-sample quality
+to hold loss at or below 5\%. At the setting matching today's operating point the
+co-polarized channels reach 13.2 to 13.4~dB, and we lose 12.7\% of the reference vessels,
+or 25.6\% in a port scene with faint targets. The requirement varies by 6~dB between scenes
+once vessel brightness is held fixed. Sample accuracy alone is therefore not a sufficient
+specification for compression that serves a detection task, and on-board quality allocation
+should respond to the scene.
+
+\newpage
+\section*{References}
+
+\begingroup
+\setlength{\parindent}{-0.4in}
+\setlength{\leftskip}{0.4in}
+\setlength{\parskip}{6pt}
+
+Agnew, D. J., Pearce, J., Pramod, G., Peatman, T., Watson, R., Beddington, J. R., \&
+Pitcher, T. J. (2009). Estimating the worldwide extent of illegal fishing. \textit{PLoS
+ONE, 4}(2), e4570. \url{https://doi.org/10.1371/journal.pone.0004570}
+
+Airbus Defence and Space GmbH. (2021). \textit{Sentinel-1C\&D SAR instrument SAR space
+packet protocol data unit} (Document No. S1CD-IF-ASD-IF01-0005, Issue 2).
+
+Attema, E., Cafforio, C., Gottwald, M., Guccione, P., Monti Guarnieri, A., \& Rocca, F.
+(2010). Flexible dynamic block adaptive quantization for Sentinel-1 SAR missions.
+\textit{IEEE Geoscience and Remote Sensing Letters, 7}(4), 766--770.
+\url{https://doi.org/10.1109/LGRS.2010.2047242}
+
+Azcueta, M., Navas-Traver, I., Recchia, A., \& Guccione, P. (2026). An open Sentinel-1
+uncompressed SAR dataset with FDBAQ compression performance benchmarks. \textit{Remote
+Sensing, 18}(21), 3682. \url{https://doi.org/10.3390/rs18213682}
+
+Chrabot, E. M. (2026). \textit{Task-based evaluation of raw radar data compression: A
+pre-registered study of where classical codecs fail to preserve target detection, and why}
+(arXiv:2608.17269). arXiv. \url{https://arxiv.org/abs/2608.17269}
+
+Crisp, D. J. (2004). \textit{The state-of-the-art in ship detection in synthetic aperture
+radar imagery} (DSTO-RR-0272). Defence Science and Technology Organisation.
+
+Cumming, I. G., \& Wong, F. H. (2005). \textit{Digital processing of synthetic aperture
+radar data: Algorithms and implementation.} Artech House.
+
+Gollin, N., Martone, M., Imbembo, E., Ghiglione, M., Knoll, S., Krieger, G., \& Rizzoli,
+P. (2025). AI-BAQ: Deep learning for adaptive SAR raw data quantization. \textit{IEEE
+Transactions on Geoscience and Remote Sensing, 63}.
+\url{https://doi.org/10.1109/TGRS.2025.3607089}
+
+Harell, A., De Andrade, A., \& Baji\'{c}, I. V. (2022). \textit{Rate-distortion in image
+coding for machines} (arXiv:2209.11694). arXiv. \url{https://arxiv.org/abs/2209.11694}
+
+Kwok, R., \& Johnson, W. T. K. (1989). Block adaptive quantization of Magellan SAR data.
+\textit{IEEE Transactions on Geoscience and Remote Sensing, 27}(4), 375--383.
+\url{https://doi.org/10.1109/36.20318}
+
+Paolo, F., Lin, T.-t. T., Gupta, R., Goodman, B., Patel, N., Kuster, D., Kroodsma, D., \&
+Dunnmon, J. (2022). \textit{xView3-SAR: Detecting dark fishing activity using synthetic
+aperture radar imagery} (arXiv:2206.00897). arXiv. \url{https://arxiv.org/abs/2206.00897}
+
+Paolo, F. S., Kroodsma, D., Raynor, J., Hochberg, T., Davis, P., Cleary, J., Marsaglia, L.,
+Orofino, S., Thomas, C., \& Halpin, P. (2024). Satellite mapping reveals extensive
+industrial activity at sea. \textit{Nature, 625}(7993), 85--91.
+\url{https://doi.org/10.1038/s41586-023-06825-8}
+
+Tickler, D., Meeuwig, J. J., Bryant, K., David, F., Forrest, J. A. H., Gordon, E., Joudo
+Larsen, J., Oh, B., Pauly, D., Sumaila, U. R., \& Zeller, D. (2018). Modern slavery and
+the race to fish. \textit{Nature Communications, 9}, 4643.
+\url{https://doi.org/10.1038/s41467-018-07118-9}
+
+Torres, R., Snoeij, P., Geudtner, D., Bibby, D., Davidson, M., Attema, E., Potin, P.,
+Rommen, B., Floury, N., Brown, M., Navas Traver, I., Deghaye, P., Duesmann, B., Rosich,
+B., Miranda, N., Bruno, C., L'Abbate, M., Croci, R., Pietropaolo, A., Huchler, M., \&
+Rostan, F. (2012). GMES Sentinel-1 mission. \textit{Remote Sensing of Environment, 120},
+9--24. \url{https://doi.org/10.1016/j.rse.2011.05.028}
+
+United Nations Office on Drugs and Crime. (2011). \textit{Issue paper: Transnational
+organized crime in the fishing industry.} UNODC.
+
+Zonno, M., Matar, J., Queiroz de Almeida, F., Younis, M., Reimann, J., Rodriguez-Cassola,
+M., Krieger, G., Perrera, A., De Giorgi, M., Cucinella, C., \& Tossaint, M. (2019,
+November 11--13). \textit{System and mission trade-offs for the Sentinel-1 Next
+Generation Phase-0 study} [Conference presentation]. ARSI 2019, Noordwijk, The
+Netherlands. \url{https://elib.dlr.de/130220/}
+
+\endgroup
+\section*{HCs, LOs and PLOs}
+
+Each item says whether it has been applied, still needs to be applied before the final
+deliverable, or both.
+
+\subsection*{HCs}
+\begin{itemize}
+
+\item \#interventionalstudy. I set the compression setting myself in each tile and held the patch of sea, the focusing
+pass and the detector fixed, so each vessel is compared only against itself. That is what lets the paper say a vessel was lost to compression
+rather than to a different sea or a different detector run. It also limits the causal
+claim to quality, since contrast was never set.
+
+\item \#comparisongroups. Every compressed image is compared against its own uncompressed
+version. I added three paths on one tile, the real quantizer, white noise in the raw
+samples at the same error energy, and white noise on the focused image. They showed that
+real error costs about 3.6~dB more than its amount and that the image-noise shortcut errs
+in both directions, which is the paper's evidence that the shortcut cannot replace real
+data. This covers one tile so far and needs repeating across the corpus.
+
+\item \#variables. I sorted the study into one quantity I set (compression quality), one I
+measured but did not control (vessel contrast) and one outcome (vessel kept or lost).
+Measuring quality instead of reading it off the setting showed that one setting gives
+quality up to 8~dB apart across polarizations, which explains most of why
+cross-polarization loses fewer vessels. Scene still has no measured variable, so wind and
+sea state need adding.
+
+\item \#regression. A logistic model fit the kept-or-lost outcome, and running it
+backwards turned it into the paper's headline number, the 19.8~dB needed for 5\% loss.
+The same model gave the counterfactual that cross-polarized vessels at co-polarized
+quality would lose 10.4\% instead of 6.8\%. That turned an observed difference between
+polarizations into an explained one.
+
+\item \#confidenceintervals. Resampling whole tiles 2,000 times gave the interval of 17.0
+to 21.9~dB, and resampling whole patches gave nearly the same. The whole interval sits above the 13.2 to 13.4~dB delivered today, so the paper can call
+the shortfall clear rather than borderline. The limitation still to write is that four scenes are too few to
+resample.
+
+\item \#sampling. Laying out the data as 4 scenes, 13 patches and 26 tiles showed that the
+two polarizations of a patch are not independent, which changed how I resample. It also
+keeps the scene claim modest, since that claim rests on four scenes. Whether scene 5361
+shares a location with EE95 still has to be checked.
+
+\item \#testability. I turned the idea that a vessel inflates its own block's scale factor
+into three predictions, measured all three, and all three failed. Rejecting it kept a
+wrong mechanism out of the paper, so the 3.6~dB penalty is reported as measured with its
+cause left open. The scene effect needs the same treatment next.
+
+\item \#breakitdown. Testing the encoder, the focusing and the detector one at a time is
+how I found the defect that wrapped the end of each echo line onto its start, which
+touched 51\% of vessels. Every number in the paper comes from the corpus rebuilt after
+that fix. Splitting the scene differences into a vessel part and a sea part is what
+separates the scene finding from a simple brightness effect.
+
+\item \#estimation. A quick calculation from the focusing gain put a vessel at about
+$5\times10^{-5}$ of its raw block's power. That one number showed the quantizer cannot see
+vessels. It shaped both the Background and the Discussion's point that any adaptive scheme
+would have to work by scene, not by vessel.
+
+\item \#studyreplication. I rebuilt all 26 tiles from raw data after the focusing defect and refitted everything
+instead of patching old results, and the requirement moved from 19.6 to 19.8~dB. That rebuild is why the paper can stand behind its numbers. The pipeline still needs version control, a 2,000-resample bootstrap default and a rerun
+of the footprint test, so the numbers come out of one command.
+
+\item \#sourcequality. I checked what each source could support before citing it. Welch
+et al. could not confirm illegality, Tickler et al. is a country-level correlation and
+UNODC is not peer reviewed, so the Introduction states each at that strength. The 5\%
+target rests on a published mission requirement instead of my own choice. Kwok and
+Johnson (1989) still needs its details confirmed.
+
+\item \#audience. Glossing each term at first use and redesigning confusing figures made
+the draft readable outside radar, for example by keeping the 13~dB detector threshold
+apart from the 13.3~dB compression quality. The four-page IGARSS version will drop the
+glosses specialists already know.
+
+\end{itemize}
+
+\subsection*{Course learning outcomes}
+
+\begin{itemize}
+
+\item \#cs166-PythonImplementation. I wrote the FDBAQ encoder from the Sentinel-1
+specification, along with the range-Doppler processor and the CFAR detector. Owning every
+stage is what made it possible to find the wrap defect and to test mechanisms inside the
+encoder. The specification does not define encoding, so the scale-factor choice is stated
+as an assumption.
+
+\item \#cs166-EmpiricalAnalysis. I analyzed 14,221 vessel-by-setting outcomes from the
+compression ladder and gave each metric a reason. Quality is measured, loss is counted
+against the uncompressed image, and the 5\% target comes from a mission requirement. That
+answers the weakness a CS166 grader pointed out in my earlier work, metrics that looked
+arbitrary.
+
+\item \#cs154-numanalysis. I traced the circular FFT convolution that wrapped 2,398
+samples of each line onto its start, measured that it touched 51\% of vessels, and fixed
+it with zero-padding. Catching it changed the results and protects every number in the
+paper. The quantizer itself is treated as computational error, with rounding error that
+depends on the bit-rate code and the scale factor.
+
+\item \#cs146-SamplingApproximation. The interval on the required quality comes from 2,000
+Monte Carlo resamples of whole tiles. Running it again at the patch level checked that the
+answer did not depend on the resampling unit. That check is what lets the interval carry
+the paper's main comparison.
+
+\item \#cs114-ParameterEstimation. I turned the fitted coefficients into the quantity the
+question needs, the quality at which predicted loss crosses 5\%, and reported odds ratios
+of 0.24 per 10~dB of quality and 0.62 per 3~dB of contrast. The detector settings were
+chosen rather than estimated, and the lost vessels I examined were two-pixel objects that
+lost a pixel. A sensitivity check on those settings is still needed.
+
+\item \#cs114-ModelSelection. Comparing per-scene fits against one shared curve showed
+that scenes need different quality even on the same vessels, a 6.1~dB spread, which is the
+paper's second finding. Adding a polarization term found an effect the simpler model hid.
+The paper now reports it as open instead of overstating how much quality and contrast
+explain.
+
+\item \#ns-measuringmonitoring. I measured the cost of compression as vessels lost against
+the uncompressed image, using a CFAR detector, with uncertainty from the tile bootstrap.
+Anchoring the 5\% target to a mission detection requirement turned an arbitrary threshold
+into one a reviewer can check.
+
+\item \#ns125-litreview. I grouped prior work into on-board quantization, vessel detection
+and task-based compression, and showed what each leaves undone. Ending on AI-BAQ (Gollin
+et al., 2025), which is still judged only on signal measures, makes the gap current rather
+than historical. It needs shortening for the four-page version.
+
+\item \#ns125-fruitfuldirections. Each direction for the final paper names a gap and what
+closing it would decide. Real per-block FDBAQ through the same ladder would show whether
+my forced settings misstate the loss, and wind and sea state per tile would show whether
+scene-adaptive quantization can be designed at all. These, along with a repeat on IW data,
+still have to go into the Discussion.
+
+\end{itemize}
+
+\subsection*{Program learning outcomes}
+
+\begin{itemize}
+
+\item NS PLO 2, analyze and test claims through observations and evaluation of the
+strength of evidence. I tested three explanations for why real compression costs more than
+its error energy, and dropped each when a measurement contradicted it. I held my own
+evidence to the same standard, so the comparison of error paths is reported as a
+one-tile finding.
+
+\item NS PLO 3, select and evaluate appropriate methods and measurements of testing. I
+compressed raw echoes and focused them instead of adding noise to finished images, and
+showed on one tile that the noise shortcut errs in both directions. That choice is the
+paper's core method and the reason the ESA release matters.
+
+\item CS PLO 2, analyze and apply mathematical problem-solving techniques in stochastic
+and deterministic settings. The exact parts of the problem, matched filtering,
+zero-padding and the coherent-gain estimate, got signal processing. The random parts, a
+yes-or-no outcome and its uncertainty, got a logistic model and a bootstrap.
+
+\item CS PLO 3, apply data science and statistics methodology to interpret real-world
+phenomena. I turned 14,221 vessel-by-setting outcomes into a detection requirement with an
+interval, and split the differences between scenes into a vessel part and a sea part. That
+moved the work from describing losses to explaining them.
+
+\item CS PLO 5, effectively communicate computational and quantitative ideas to technical
+and non-technical audiences. The paper is written for IGARSS reviewers, and an interactive
+page follows one radar pulse from the satellite to a detected ship for non-specialists.
+Cutting the paper to four pages and presenting it are still ahead.
+
+\end{itemize}
+
+\subsection*{Requested feedback}
+
+\begin{itemize}
+
+\item \#ns125-fruitfuldirections. This is my weakest LO. I have proposed three future
+studies. I would like to know if each one is specific enough. I would also like to know if
+each one clearly leads to a decision.
+
+\item \#cs114-ParameterEstimation. I set my 5\% loss target from a mission requirement.
+That requirement asks for 95\% of ships to be detected. My loss is measured against the
+uncompressed image instead. Is it fair to use the requirement as an upper limit on my
+loss? I also want to know if the check on the detector settings belongs in the main
+paper.
+
+\item \#variables. My results show that scenes need different quality. I have not yet
+measured what makes the scenes different. Wind and sea state are my best guesses. Is it
+enough to propose them, or do I need to measure them first?
+
+\item \#sampling. My claim about scenes rests on only four scenes. Two of them may also
+come from the same stretch of sea, which I still need to check. Is the claim strong enough
+as it stands, or should I present it as preliminary?
+
+\item \#confidenceintervals. My uncertainty range treats each tile as independent. Tiles
+from the same scene are not fully independent. Is it enough to state this as a
+limitation?
+
+\item \#comparisongroups. I compared three kinds of error on a single tile. Should this
+result stay in the Discussion now? Or should I wait until I repeat it on all the tiles?
+\item \#testability. Does rejecting the block hypothesis through three failed predictions
+convince, and does it earn its space in a four-page paper?
+
+\end{itemize}
+
+\section*{Process Reflection}
+This semester my project changed more than I expected. I started with a broad plan to benchmark several compression methods and a learned model on focused images. I ended with one narrow question on how much quality does the on-board quantizer on Sentinel-1 need to deliver before a detector starts losing vessels. ESA's release of uncompressed raw data in the fall made that question possible, and I rebuilt the project around it.
+
+Most of my work happened in Python. I wrote my own version of the Sentinel-1 compression algorithm from its specification, a processor that turns raw echoes into images, and a detector that finds vessels. I kept the code in Git on GitHub and wrote the paper in LaTeX. I kept a research log of every test, result and change of direction. I also worked with an AI assistant throughout. I used it to write and debug code, check sources, and get feedback on my writing. My weekly check-ins kept me honest about what I had actually shown.
+
+The thing that worked best was testing ideas against data quickly. I had three explanations for why real compression cost more than its error suggested. For each one I wrote down what it predicted, then measured it. All three failed, and I dropped them. This worked because each idea came with a prediction that could fail. Breaking the pipeline into stages also paid off. Testing each stage on its own is how I found a bug that wrapped the end of each echo line back onto its start, which affected about half my vessels. I rebuilt the whole dataset after fixing it instead of patching old numbers. The answer barely moved, but now I trust it.
+
+Several things did not work. My October plan was too broad. I set five deliverables before I understood the data, and most of them are now out of scope. Long runs kept dying when my computing environment restarted, and I lost hours before I made the scripts resume from saved progress. That fix also cut each run from five minutes to under one. My writing often ran ahead of my analysis. I wrote that my settings matched what Sentinel-1 uses today when they only matched its quality. I also claimed one scene had the faintest vessels when another did. Each time I had to go back and check the number. I added citations before reading what they actually showed and had to correct them later. I also never varied my detector settings. Near the end I found that many lost vessels were small objects that dropped from two pixels to one, which means a single setting may be shaping my main result.
+
+My main takeaway is to adapt to what is in front of me and not force a particular direction, especially when the data does not back it up. My October plan was built before I understood the data, and I held onto parts of it longer than I should have. The project only moved forward once I let ESA's raw data reshape the question. The same lesson showed up at a smaller scale. I had three explanations I liked for why compression cost more than expected. Each one failed when I measured it, and dropping them made the paper stronger. The mistakes in my writing came from the same place, since I kept describing results the way I expected them to be rather than how they were. In the spring I will let the data set the direction. I will check each claim against a number as I write it. I will scope work from what the data can answer, not from a list of deliverables. When a result points somewhere new, I will follow it instead of steering it back to the plan. The next steps already come from that. I will run the real per-block encoder, measure wind and sea state to explain why scenes differ, and test whether my detector settings are shaping the result.
+
+
+
+\end{document}

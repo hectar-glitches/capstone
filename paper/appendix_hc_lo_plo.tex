@@ -1,0 +1,192 @@
+\appendix
+\section{HCs, LOs and PLOs}
+
+\subsection*{HCs}
+
+\begin{itemize}
+
+\item \#interventionalstudy. I set the compression setting myself in each tile and held the patch of sea, the focusing
+pass and the detector fixed, so each vessel is compared only against itself. That is what lets the paper say a vessel was lost to compression
+rather than to a different sea or a different detector run. It also limits the causal
+claim to quality, since contrast was never set.
+
+\item \#comparisongroups. Every compressed image is compared against its own uncompressed
+version. I added three paths on one tile, the real quantizer, white noise in the raw
+samples at the same error energy, and white noise on the focused image. They showed that
+real error costs about 3.6~dB more than its amount and that the image-noise shortcut errs
+in both directions, which is the paper's evidence that the shortcut cannot replace real
+data. This covers one tile so far and needs repeating across the corpus.
+
+\item \#variables. I sorted the study into one quantity I set (compression quality), one I
+measured but did not control (vessel contrast) and one outcome (vessel kept or lost).
+Measuring quality instead of reading it off the setting showed that one setting gives
+quality up to 8~dB apart across polarizations, which explains most of why
+cross-polarization loses fewer vessels. Scene still has no measured variable, so wind and
+sea state need adding.
+
+\item \#regression. A logistic model fit the kept-or-lost outcome, and running it
+backwards turned it into the paper's headline number, the 19.8~dB needed for 5\% loss.
+The same model gave the counterfactual that cross-polarized vessels at co-polarized
+quality would lose 10.4\% instead of 6.8\%. That turned an observed difference between
+polarizations into an explained one.
+
+\item \#confidenceintervals. Resampling whole tiles 2,000 times gave the interval of 17.0
+to 21.9~dB, and resampling whole patches gave nearly the same. The whole interval sits above the 13.2 to 13.4~dB delivered today, so the paper can call
+the shortfall clear rather than borderline. The Limitations section now states that four scenes are too few to resample.
+
+\item \#sampling. Laying out the data as 4 scenes, 13 patches and 26 tiles showed that the
+two polarizations of a patch are not independent, which changed how I resample. It also
+keeps the scene claim modest, since that claim rests on four scenes. Whether scene 5361
+shares a location with EE95 still has to be checked.
+
+\item \#testability. I turned the idea that a vessel inflates its own block's scale factor
+into three predictions, measured all three, and all three failed. Rejecting it kept a
+wrong mechanism out of the paper, so the 3.6~dB penalty is reported as measured with its
+cause left open. The scene effect needs the same treatment next.
+
+\item \#breakitdown. Testing the encoder, the focusing and the detector one at a time is
+how I found the defect that wrapped the end of each echo line onto its start, which
+touched 51\% of vessels. Every number in the paper comes from the corpus rebuilt after
+that fix. Splitting the scene differences into a vessel part and a sea part is what
+separates the scene finding from a simple brightness effect.
+
+\item \#estimation. A quick calculation from the focusing gain put a vessel at about
+$5\times10^{-5}$ of its raw block's power. That one number showed the quantizer cannot see
+vessels. It shaped both the Background and the Discussion's point that any adaptive scheme
+would have to work by scene, not by vessel.
+
+\item \#studyreplication. I rebuilt all 26 tiles from raw data after the focusing defect and refitted everything
+instead of patching old results, and the requirement moved from 19.6 to 19.8~dB. That rebuild is why the paper can stand behind its numbers. The pipeline still needs version control, a 2,000-resample bootstrap default and a rerun
+of the footprint test, so the numbers come out of one command.
+
+\item \#sourcequality. I checked what each source could support before citing it. Welch
+et al. could not confirm illegality, Tickler et al. is a country-level correlation and
+UNODC is not peer reviewed, so the Introduction states each at that strength. The 5\%
+target rests on a published mission requirement instead of my own choice. Kwok and
+Johnson (1989) still needs its details confirmed.
+
+\item \#audience. Glossing each term at first use and redesigning confusing figures made
+the draft readable outside radar, for example by keeping the 13~dB detector threshold
+apart from the 13.3~dB compression quality. The four-page IGARSS version will drop the
+glosses specialists already know.
+
+\end{itemize}
+
+\subsection*{Course learning outcomes}
+
+\begin{itemize}
+
+\item \#cs166-PythonImplementation. I wrote the FDBAQ encoder from the Sentinel-1
+specification, along with the range-Doppler processor and the CFAR detector. Owning every
+stage is what made it possible to find the wrap defect and to test mechanisms inside the
+encoder. The specification does not define encoding, so the scale-factor choice is stated
+as an assumption.
+
+\item \#cs166-EmpiricalAnalysis. I analyzed 14,221 vessel-by-setting outcomes from the
+compression ladder and gave each metric a reason. Quality is measured, loss is counted
+against the uncompressed image, and the 5\% target comes from a mission requirement. That
+answers the weakness a CS166 grader pointed out in my earlier work, metrics that looked
+arbitrary.
+
+\item \#cs154-numanalysis. I traced the circular FFT convolution that wrapped 2,398
+samples of each line onto its start, measured that it touched 51\% of vessels, and fixed
+it with zero-padding. Catching it changed the results and protects every number in the
+paper. The quantizer itself is treated as computational error, with rounding error that
+depends on the bit-rate code and the scale factor.
+
+\item \#cs146-SamplingApproximation. The interval on the required quality comes from 2,000
+Monte Carlo resamples of whole tiles. Running it again at the patch level checked that the
+answer did not depend on the resampling unit. That check is what lets the interval carry
+the paper's main comparison.
+
+\item \#cs114-ParameterEstimation. I turned the fitted coefficients into the quantity the
+question needs, the quality at which predicted loss crosses 5\%, and reported odds ratios
+of 0.24 per 10~dB of quality and 0.62 per 3~dB of contrast. The detector settings were
+chosen rather than estimated, and the lost vessels I examined were two-pixel objects that
+lost a pixel. A sensitivity check on those settings is still needed.
+
+\item \#cs114-ModelSelection. Comparing per-scene fits against one shared curve showed
+that scenes need different quality even on the same vessels, a 6.1~dB spread, which is the
+paper's second finding. Adding a polarization term found an effect the simpler model hid.
+The paper now reports it as open instead of overstating how much quality and contrast
+explain.
+
+\item \#ns-measuringmonitoring. I measured the cost of compression as vessels lost against
+the uncompressed image, using a CFAR detector, with uncertainty from the tile bootstrap.
+Anchoring the 5\% target to a mission detection requirement turned an arbitrary threshold
+into one a reviewer can check.
+
+\item \#ns125-litreview. I grouped prior work into on-board quantization, vessel detection
+and task-based compression, and showed what each leaves undone. Ending on AI-BAQ (Gollin
+et al., 2025), which is still judged only on signal measures, makes the gap current rather
+than historical. It needs shortening for the four-page version.
+
+\item \#ns125-fruitfuldirections. Each direction for the final paper names a gap and what
+closing it would decide. Real per-block FDBAQ through the same ladder would show whether
+my forced settings misstate the loss, and wind and sea state per tile would show whether
+scene-adaptive quantization can be designed at all. These, along with a repeat on IW data, now close the Conclusions.
+
+\end{itemize}
+
+\subsection*{Program learning outcomes}
+
+\begin{itemize}
+
+\item NS PLO 2, analyze and test claims through observations and evaluation of the
+strength of evidence. I tested three explanations for why real compression costs more than
+its error energy, and dropped each when a measurement contradicted it. I held my own
+evidence to the same standard, so the comparison of error paths is reported as a
+one-tile finding.
+
+\item NS PLO 3, select and evaluate appropriate methods and measurements of testing. I
+compressed raw echoes and focused them instead of adding noise to finished images, and
+showed on one tile that the noise shortcut errs in both directions. That choice is the
+paper's core method and the reason the ESA release matters.
+
+\item CS PLO 2, analyze and apply mathematical problem-solving techniques in stochastic
+and deterministic settings. The exact parts of the problem, matched filtering,
+zero-padding and the coherent-gain estimate, got signal processing. The random parts, a
+yes-or-no outcome and its uncertainty, got a logistic model and a bootstrap.
+
+\item CS PLO 3, apply data science and statistics methodology to interpret real-world
+phenomena. I turned 14,221 vessel-by-setting outcomes into a detection requirement with an
+interval, and split the differences between scenes into a vessel part and a sea part. That
+moved the work from describing losses to explaining them.
+
+\item CS PLO 5, effectively communicate computational and quantitative ideas to technical
+and non-technical audiences. The paper is written for IGARSS reviewers, and an interactive
+page follows one radar pulse from the satellite to a detected ship for non-specialists.
+Cutting the paper to four pages and presenting it are still ahead.
+
+\end{itemize}
+
+\subsection*{Requested feedback}
+
+\begin{itemize}
+
+\item \#ns125-fruitfuldirections. This is my weakest LO. I have proposed three future
+studies. I would like to know if each one is specific enough. I would also like to know if
+each one clearly leads to a decision.
+
+\item \#cs114-ParameterEstimation. I set my 5\% loss target from a mission requirement.
+That requirement asks for 95\% of ships to be detected. My loss is measured against the
+uncompressed image instead. Is it fair to use the requirement as an upper limit on my
+loss? I also want to know if the check on the detector settings belongs in the main
+paper.
+
+\item \#variables. My results show that scenes need different quality. I have not yet
+measured what makes the scenes different. Wind and sea state are my best guesses. Is it
+enough to propose them, or do I need to measure them first?
+
+\item \#sampling. My claim about scenes rests on only four scenes. Two of them may also
+come from the same stretch of sea, which I still need to check. Is the claim strong enough
+as it stands, or should I present it as preliminary?
+
+\item \#confidenceintervals. My uncertainty range treats each tile as independent. Tiles
+from the same scene are not fully independent. Is it enough to state this as a
+limitation?
+
+\item \#comparisongroups. I compared three kinds of error on a single tile. Should this
+result stay in the Discussion now? Or should I wait until I repeat it on all the tiles?
+
+\end{itemize}
